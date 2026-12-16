@@ -80,3 +80,16 @@ describe("local Vectora Engine binding", () => {
     });
   });
 });
+
+describe("installed Engine skills", () => {
+  it("rejects missing dependencies before calling the provider", async () => {
+    const stream = streamEngineChat("hello", {
+      baseUrl: "http://127.0.0.1:1/v1",
+      model: "fixture",
+      skills: {
+        review: { version: "1.0.0", dependencies: { missing: "^1.0.0" }, instructions: "Review" },
+      },
+    });
+    await expect(stream.next()).rejects.toThrow(/missing dependency/);
+  });
+});
