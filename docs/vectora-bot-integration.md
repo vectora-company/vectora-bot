@@ -41,6 +41,9 @@ instance. It does not provide multi-tenant routing or a separate Bot subscriptio
 ## Standalone server
 
 Run `bun run bot:serve` with the following environment variables.
+For a local configuration check, run `vectora-bot config-check`. It validates
+the settings and GitHub App private key without contacting external services.
+The result explicitly reports that network connectivity has not been verified.
 The GitHub App must be installed on the allowed repositories with pull requests
 write permission and subscribe to pull request events. Configure its webhook
 URL to point to `/webhooks/github` through a TLS reverse proxy.

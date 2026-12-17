@@ -8,6 +8,7 @@ import { GitHubAppResolver } from "./github-app";
 import { SqliteReviewStore } from "./review-store";
 import { SqliteReviewQueue, startReviewWorker } from "./review-queue";
 import { ServicesIdentity } from "./services-identity";
+import { readBotConfig } from "./config";
 import { startWebhookServer } from "./webhook";
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -17,27 +18,21 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
 }
 
 export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
-  const mode = env.VECTORA_BOT_MODE ?? "self-hosted";
-  if (mode !== "self-hosted" && mode !== "hosted") throw new Error("Invalid VECTORA_BOT_MODE");
+  const config = readBotConfig(env);
+  const mode = config.VECTORA_BOT_MODE;
   const identity = mode === "hosted"
     ? new ServicesIdentity(required(env, "VECTORA_SERVICES_URL")) : null;
   const hostedToken = identity ? required(env, "VECTORA_HOSTED_ACCOUNT_TOKEN") : null;
   const authorizeHosted = async () => {
     return !identity || !hostedToken || await identity.hasHosted(hostedToken);
   };
-  const appId = required(env, "VECTORA_GITHUB_APP_ID");
-  const privateKey = readFileSync(required(env, "VECTORA_GITHUB_PRIVATE_KEY_PATH"), "utf8");
-  const secret = required(env, "VECTORA_GITHUB_WEBHOOK_SECRET");
-  const repositories = required(env, "VECTORA_GITHUB_REPOSITORIES").split(",").map((s) => s.trim());
-  const installations = required(env, "VECTORA_GITHUB_INSTALLATIONS").split(",").map((s) => Number(s.trim()));
-  const model = required(env, "VECTORA_ENGINE_MODEL");
-  const baseUrl = required(env, "VECTORA_ENGINE_BASE_URL");
-  const parsedUrl = new URL(baseUrl);
-  if (!["http:", "https:"].includes(parsedUrl.protocol) || parsedUrl.username || parsedUrl.password) {
-    throw new Error("Invalid VECTORA_ENGINE_BASE_URL");
-  }
-  const port = Number(env.VECTORA_WEBHOOK_PORT ?? "3000");
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid VECTORA_WEBHOOK_PORT");
+  const appId = config.VECTORA_GITHUB_APP_ID;
+  const privateKey = readFileSync(config.VECTORA_GITHUB_PRIVATE_KEY_PATH, "utf8");
+  const secret = config.VECTORA_GITHUB_WEBHOOK_SECRET;
+  const { repositories, installations } = config;
+  const model = config.VECTORA_ENGINE_MODEL;
+  const baseUrl = config.VECTORA_ENGINE_BASE_URL;
+  const port = config.VECTORA_WEBHOOK_PORT;
   const app = new GitHubAppResolver({ appId, privateKey, repositories, installations });
   const github = new GitHubReviews(app.resolve);
   const runReview = createEngineReviewer({ baseUrl, models: [model],
@@ -58,7 +53,7 @@ export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
           if (!allowed) throw new Error("Hosted entitlement is required");
           return github.publish(input, result, key);
         }), runReview, store };
-    const server = startWebhookServer({ secret, port, hostname: env.VECTORA_WEBHOOK_HOST ?? "127.0.0.1",
+    const server = startWebhookServer({ secret, port, hostname: config.VECTORA_WEBHOOK_HOST,
       ...(env.VECTORA_REVIEW_TOKEN?.trim() ? { reviewToken: env.VECTORA_REVIEW_TOKEN.trim() } : {}),
       host, queue });
     const stopWorker = startReviewWorker(queue, host);
@@ -83,6 +78,20 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(JSON.stringify({ valid: license.valid, tier: license.tier, status: license.status }));
       if (!license.valid) process.exitCode = 1;
     })().catch(() => { console.error("Vectora Bot: identity validation failed"); process.exitCode = 1; });
+  } else if (process.argv[2] === "config-check") {
+    try {
+      const config = readBotConfig(process.env);
+      new GitHubAppResolver({ appId: config.VECTORA_GITHUB_APP_ID,
+        privateKey: readFileSync(config.VECTORA_GITHUB_PRIVATE_KEY_PATH, "utf8"),
+        repositories: config.repositories, installations: config.installations });
+      if (config.VECTORA_BOT_MODE === "hosted") new ServicesIdentity(config.VECTORA_SERVICES_URL!);
+      console.log(JSON.stringify({ valid: true, mode: config.VECTORA_BOT_MODE,
+        repositories: config.repositories.length, installations: config.installations.length,
+        networkVerified: false }));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "Invalid configuration");
+      process.exitCode = 1;
+    }
   } else try {
     const app = startVectoraBot();
     app.server.on("error", () => { console.error("Vectora Bot: HTTP server failed"); process.exitCode = 1; });
