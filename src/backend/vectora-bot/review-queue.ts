@@ -4,6 +4,7 @@ import { handleReview, parseReviewInput, reviewKey, type ReviewHost, type Review
 
 const LEASE_MS = 60_000;
 const MAX_ATTEMPTS = 8;
+const REVIEW_TIMEOUT_MS = 8 * 60_000;
 
 /** Durable delivery queue. GitHub can acknowledge delivery before inference finishes. */
 export class SqliteReviewQueue {
@@ -77,6 +78,8 @@ export function startReviewWorker(queue: SqliteReviewQueue, host: ReviewHost): (
         try { if (!queue.renew(job.key, job.owner)) abort(); } catch { abort(); }
       }, LEASE_MS / 3);
       heartbeat.unref();
+      const timeout = setTimeout(abort, REVIEW_TIMEOUT_MS);
+      timeout.unref();
       try {
         const request = new Request("http://localhost/review", {
           method: "POST", body: JSON.stringify(job.input), signal: local.signal,
@@ -100,6 +103,7 @@ export function startReviewWorker(queue: SqliteReviewQueue, host: ReviewHost): (
           5000, "worker_failed");
       } finally {
         clearInterval(heartbeat);
+        clearTimeout(timeout);
         controller.signal.removeEventListener("abort", abort);
       }
     })().catch(() => { /* Database failures leave jobs available after lease expiry. */ })

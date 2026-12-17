@@ -4,6 +4,8 @@ import { EngineAgentClient, type EngineAgentOptions } from "../agent/engine-agen
 import { getRecord, getString } from "../protocol";
 import type { ReviewResult, ReviewTarget } from "./review";
 
+const MAX_REVIEW_CHARACTERS = 60_000;
+
 /** Run a tool-free review through the same Engine client used by the product. */
 export function createEngineReviewer(options: EngineAgentOptions, model: string) {
   if (!options.models.includes(model)) throw new Error("Review model is not configured");
@@ -28,7 +30,10 @@ export function createEngineReviewer(options: EngineAgentOptions, model: string)
         if (signal.aborted) abort();
         client.on("notification", (event) => {
           if (getString(event.params, "threadId") !== threadId || getString(event.params, "turnId") !== turnId) return;
-          if (event.method === "item/agentMessage/delta") summary += getString(event.params, "delta") ?? "";
+          if (event.method === "item/agentMessage/delta") {
+            summary += getString(event.params, "delta") ?? "";
+            if (summary.length > MAX_REVIEW_CHARACTERS) reject(new Error("Engine review exceeded the comment limit"));
+          }
           if (event.method === "turn/completed") {
             if (getString(getRecord(event.params, "turn"), "status") !== "completed" || !summary.trim()) {
               reject(new Error("Engine review did not complete"));
