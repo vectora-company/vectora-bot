@@ -74,3 +74,5 @@ Services, sem transformar o Services em proxy de execução.
 - Desenvolvimento: `CONTRIBUTING.md`.
 - Comandos SCons: `SConstruct`.
 - Hooks locais: `.pre-commit-config.yaml`.
+
+Siga também as orientações específicas em [`skills/typescript-fullstack/SKILL.md`](skills/typescript-fullstack/SKILL.md), [`skills/github-events-idempotency/SKILL.md`](skills/github-events-idempotency/SKILL.md), [`skills/engine-integration/SKILL.md`](skills/engine-integration/SKILL.md), [`skills/configuration-secrets/SKILL.md`](skills/configuration-secrets/SKILL.md) e [`skills/tdd-testing/SKILL.md`](skills/tdd-testing/SKILL.md).
