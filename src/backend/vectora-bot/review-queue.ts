@@ -23,6 +23,16 @@ export class SqliteReviewQueue {
     return key;
   }
 
+  status(key: string): { status: string; receipt?: { url: string } } | null {
+    if (!/^[a-f0-9]{64}$/.test(key)) return null;
+    const row = this.db.prepare(`SELECT j.state, r.receipt FROM vectora_bot_review_jobs j
+      LEFT JOIN vectora_bot_reviews r ON r.review_key=j.job_key WHERE j.job_key=?`).get(key) as
+      { state: string; receipt: string | null } | undefined;
+    if (!row) return null;
+    return { status: row.state, ...(row.state === "done" && row.receipt
+      ? { receipt: JSON.parse(row.receipt) as { url: string } } : {}) };
+  }
+
   claim(): { key: string; owner: string; input: ReviewInput; attempts: number } | null {
     const owner = randomUUID();
     const now = this.now();

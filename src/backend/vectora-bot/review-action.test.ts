@@ -30,6 +30,33 @@ describe("review action", () => {
         headSha: "a".repeat(40), deliveryId: "123-1" });
       expect(run({ GITHUB_EVENT_NAME: "pull_request_target" }).status).not.toBe(0);
       expect(run({ VECTORA_REVIEW_ENDPOINT: "http://public.example" }).status).not.toBe(0);
+      writeFileSync(curl, `#!/usr/bin/env bash
+while (( $# )); do
+  if [[ $1 == --output ]]; then output=$2; shift 2; continue; fi
+  last=$1; shift
+done
+if [[ $last == */v1/reviews ]]; then
+  printf '{"key":"%s"}' "${"a".repeat(64)}" > "$output"; printf 202
+else
+  printf '{"status":"done"}' > "$output"; printf 200
+fi
+`);
+      const sleep = join(dir, "sleep");
+      writeFileSync(sleep, "#!/usr/bin/env bash\nexit 0\n");
+      chmodSync(sleep, 0o755);
+      expect(run().status).toBe(0);
+      writeFileSync(curl, `#!/usr/bin/env bash
+while (( $# )); do
+  if [[ $1 == --output ]]; then output=$2; shift 2; continue; fi
+  last=$1; shift
+done
+if [[ $last == */v1/reviews ]]; then
+  printf '{"key":"%s"}' "${"a".repeat(64)}" > "$output"; printf 202
+else
+  printf '{"status":"failed"}' > "$output"; printf 200
+fi
+`);
+      expect(run().status).not.toBe(0);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

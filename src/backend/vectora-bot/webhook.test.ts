@@ -28,6 +28,31 @@ function host(): ReviewHost {
   };
 }
 describe("GitHub webhook", () => {
+  it("exposes authenticated queued review status", async () => {
+    const db = new DatabaseSync(":memory:");
+    dbs.push(db);
+    const h = { ...host(), store: new SqliteReviewStore(db) };
+    const queue = new SqliteReviewQueue(db);
+    const server = startWebhookServer({ host: h, queue, secret: "hook-secret", reviewToken: "review-secret", port: 0 });
+    try {
+      if (!server.listening) await new Promise<void>((resolve) => server.once("listening", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Missing address");
+      const base = `http://127.0.0.1:${address.port}/v1/reviews`;
+      const headers = { authorization: "Bearer review-secret" };
+      const response = await fetch(base, { method: "POST", headers, body: JSON.stringify({
+        version: 1, installationId: 7, repository: "owner/repo", pullRequest: 2, headSha: sha, deliveryId: "run-1",
+      }) });
+      expect(response.status).toBe(202);
+      const { key } = await response.json() as { key: string };
+      expect((await fetch(`${base}/${key}`)).status).toBe(401);
+      expect(await (await fetch(`${base}/${key}`, { headers })).json()).toEqual({ status: "pending" });
+      expect((await fetch(`${base}/${"b".repeat(64)}`, { headers })).status).toBe(404);
+      expect(h.runReview).not.toHaveBeenCalled();
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
   it("acknowledges authenticated deliveries after durable enqueue without running inference", async () => {
     const h = host();
     const db = new DatabaseSync(":memory:");

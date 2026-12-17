@@ -86,6 +86,10 @@ async function readJson(request: Request): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
 
+export async function readReviewInput(request: Request): Promise<ReviewInput> {
+  return parseReviewInput(await readJson(request));
+}
+
 const LEASE_MS = 60_000;
 
 /** Shared HTTP boundary for desktop, headless and hosted adapters. */
@@ -98,7 +102,7 @@ export async function handleReview(request: Request, host: ReviewHost): Promise<
   }
   let input: ReviewInput;
   try {
-    input = parseReviewInput(await readJson(request));
+    input = await readReviewInput(request);
   } catch {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }

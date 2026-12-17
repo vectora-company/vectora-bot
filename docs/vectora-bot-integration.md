@@ -60,7 +60,9 @@ cannot access repository secrets. Avoid running untrusted code with privileged
 token with access to the server's allowlist. It does not implement hosted
 accounts, tenant entitlements, or per-user authorization. Deploy separate
 instances or add a tenant-aware authorization layer for hosted use. A 202
-response means the revision is queued or already being processed.
+response contains a job key. The action polls `GET /v1/reviews/{key}` with
+the same bearer until the job completes or fails, with a ten-minute timeout.
+Completed jobs include the GitHub comment URL in `receipt.url`.
 
 The review boundary lives in `src/backend/vectora-bot`. It does not implement an
 agent runtime. The host connects `ReviewHost.runReview` to the Vectora Engine

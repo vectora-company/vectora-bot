@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { z } from "zod";
-import { bearerMatches, handleReview, parseReviewInput, type ReviewHost } from "./review";
+import { bearerMatches, handleReview, parseReviewInput, readReviewInput, type ReviewHost } from "./review";
 import type { SqliteReviewQueue } from "./review-queue";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
@@ -97,6 +97,20 @@ export function startWebhookServer(options: {
   if (!options.secret) throw new Error("A GitHub webhook secret is required");
   const server = createServer(async (incoming, outgoing) => {
     const reviewRoute = incoming.url === "/v1/reviews" && Boolean(options.reviewToken);
+    const statusKey = options.queue && options.reviewToken
+      ? /^\/v1\/reviews\/([a-f0-9]{64})$/.exec(incoming.url ?? "")?.[1] : undefined;
+    if (statusKey) {
+      if (incoming.method !== "GET") { outgoing.writeHead(405).end(); return; }
+      if (!bearerMatches(incoming.headers.authorization ?? null, options.reviewToken ?? "")) {
+        outgoing.writeHead(401).end(); return;
+      }
+      try {
+        const status = options.queue?.status(statusKey);
+        outgoing.writeHead(status ? 200 : 404, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(JSON.stringify(status ?? { error: "not_found" }));
+      } catch { outgoing.writeHead(503).end(); }
+      return;
+    }
     if (incoming.url !== "/webhooks/github" && !reviewRoute) {
       outgoing.writeHead(404).end();
       return;
@@ -127,7 +141,17 @@ export function startWebhookServer(options: {
       const request = new Request(`http://localhost${reviewRoute ? "/v1/reviews" : "/webhooks/github"}`, {
         method: "POST", headers, body: Buffer.concat(chunks), signal: controller.signal,
       });
-      const response = reviewRoute
+      let response: Response;
+      if (reviewRoute && options.queue) {
+        if (!bearerMatches(request.headers.get("authorization"), options.reviewToken ?? "")) {
+          response = new Response(null, { status: 401 });
+        } else {
+          let input;
+          try { input = await readReviewInput(request); } catch { /* Invalid request below. */ }
+          if (!input) response = Response.json({ error: "invalid_request" }, { status: 400 });
+          else response = Response.json({ status: "queued", key: options.queue.enqueue(input) }, { status: 202 });
+        }
+      } else response = reviewRoute
         ? await handleReview(request, { authenticate: async (req) => bearerMatches(req.headers.get("authorization"), options.reviewToken ?? ""),
             resolveTarget: (input) => options.host.resolveTarget(input), runReview: (target, signal) => options.host.runReview(target, signal),
             publishOnce: (input, result, key) => options.host.publishOnce(input, result, key), store: options.host.store })

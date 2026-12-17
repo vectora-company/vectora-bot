@@ -11,8 +11,29 @@ payload=$(jq -ce --arg installation "$VECTORA_INSTALLATION_ID" --arg delivery "$
   {version: 1, installationId: ($installation | tonumber), repository: .repository.full_name,
    pullRequest: .pull_request.number, headSha: .pull_request.head.sha, deliveryId: $delivery}
 ' "$GITHUB_EVENT_PATH")
-status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-  --max-time 600 --request POST --header "Authorization: Bearer $VECTORA_REVIEW_TOKEN" \
+response=$(mktemp)
+trap 'rm -f "$response"' EXIT
+status=$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+  --max-time 30 --request POST --header "Authorization: Bearer $VECTORA_REVIEW_TOKEN" \
   --header 'Content-Type: application/json' --data "$payload" "${VECTORA_REVIEW_ENDPOINT%/}/v1/reviews")
-[[ $status == 200 || $status == 202 ]] || { echo "Vectora Bot review failed (HTTP $status)." >&2; exit 1; }
-echo "Vectora Bot review accepted (HTTP $status)."
+if [[ $status == 200 ]]; then
+  echo 'Vectora Bot review completed.'
+  exit 0
+fi
+[[ $status == 202 ]] || { echo "Vectora Bot review failed (HTTP $status)." >&2; exit 1; }
+key=$(jq -er '.key | select(test("^[a-f0-9]{64}$"))' "$response")
+deadline=$((SECONDS + 600))
+while (( SECONDS < deadline )); do
+  sleep 5
+  status=$(curl --silent --show-error --output "$response" --write-out '%{http_code}' --max-time 30 \
+    --header "Authorization: Bearer $VECTORA_REVIEW_TOKEN" "${VECTORA_REVIEW_ENDPOINT%/}/v1/reviews/$key")
+  [[ $status == 200 ]] || { echo "Vectora Bot status failed (HTTP $status)." >&2; exit 1; }
+  state=$(jq -er '.status' "$response")
+  case "$state" in
+    done) echo 'Vectora Bot review completed.'; exit 0 ;;
+    pending|running) ;;
+    *) echo 'Vectora Bot review failed.' >&2; exit 1 ;;
+  esac
+done
+echo 'Vectora Bot review timed out.' >&2
+exit 1
