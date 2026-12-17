@@ -460,7 +460,8 @@ async function backgroundStatus() {
       );
     }
   } catch (error) {
-    if (isMissing(error)) console.log("Vectora Bot em segundo plano está parado.");
+    if (isMissing(error))
+      console.log("Vectora Bot em segundo plano está parado.");
     else throw error;
   }
 }
@@ -488,7 +489,9 @@ async function startBackground() {
   });
   child.unref();
   await log.close();
-  console.log(`Vectora Bot iniciando em segundo plano; logs: ${config.logFile}`);
+  console.log(
+    `Vectora Bot iniciando em segundo plano; logs: ${config.logFile}`,
+  );
 }
 
 async function stopBackground() {
