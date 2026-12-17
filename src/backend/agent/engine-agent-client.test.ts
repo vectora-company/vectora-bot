@@ -22,6 +22,37 @@ function finished(client: EngineAgentClient): Promise<string> {
 }
 
 describe("EngineAgentClient", () => {
+  it("rejects skills with missing dependencies before starting a thread", async () => {
+    const client = new EngineAgentClient({ baseUrl: "http://localhost/v1", models: ["local"], skills: {
+      review: { version: "1.0.0", dependencies: { missing: "^1.0.0" }, instructions: "Review" },
+    } });
+    client.start();
+    await expect(request(client, "thread/start", { model: "local" })).rejects.toThrow();
+    await Effect.runPromise(client.stop());
+  });
+
+  it("orders trusted skills by dependency on start and resume", async () => {
+    const sent: unknown[] = [];
+    const client = new EngineAgentClient({ baseUrl: "http://localhost/v1", models: ["local"], skills: {
+      review: { version: "1.0.0", dependencies: { base: "^1.0.0" }, instructions: "Review" },
+      base: { version: "1.0.0", dependencies: {}, instructions: "Base" },
+    } }, async function* (_settings, input): AsyncGenerator<ChatEvent> {
+      sent.push(structuredClone(input.messages));
+      yield { contract_version: 1, type: "completed", finish_reason: "stop" };
+    });
+    client.start();
+    const { thread } = await request(client, "thread/start", { model: "local", developerInstructions: "First" }) as { thread: { id: string } };
+    await request(client, "thread/resume", { threadId: thread.id, developerInstructions: "Second" });
+    const done = finished(client);
+    await request(client, "turn/start", { threadId: thread.id, input: [{ type: "text", text: "Hello" }] });
+    expect(await done).toBe("completed");
+    expect(sent[0]).toMatchObject([
+      { role: "system", content: "Second" }, { role: "system", content: "Base" },
+      { role: "system", content: "Review" }, { role: "user", content: "Hello" },
+    ]);
+    await Effect.runPromise(client.stop());
+  });
+
   it("streams text and forwards tools to the host before continuing the model", async () => {
     const sent: unknown[] = [];
     const client = new EngineAgentClient({ baseUrl: "http://localhost/v1", models: ["local"] }, async function* (_settings, input): AsyncGenerator<ChatEvent> {

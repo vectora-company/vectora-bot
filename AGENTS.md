@@ -9,3 +9,13 @@ O produto usa a base desktop e backend do OpenBot com integração à Vectora En
 - Preserve o histórico de migrações SQLite e teste upgrades e rollback.
 - Valide alterações com os testes pertinentes, typecheck e build quando disponíveis.
 - Não publique código sujeito à licença comercial sem confirmar os direitos de distribuição aplicáveis.
+
+## Skills do projeto
+
+Consulte as skills pertinentes antes de alterar os respectivos fluxos.
+
+- [Integração com a Engine](skills/engine-integration/SKILL.md)
+- [Eventos GitHub e idempotência](skills/github-events-idempotency/SKILL.md)
+- [Configuração e segredos](skills/configuration-secrets/SKILL.md)
+- [Desenvolvimento TypeScript](skills/typescript-fullstack/SKILL.md)
+- [Testes](skills/tdd-testing/SKILL.md)

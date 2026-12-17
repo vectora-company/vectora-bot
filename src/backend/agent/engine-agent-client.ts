@@ -10,6 +10,7 @@ import {
   toolResultContractVersion,
   toolResultToChatMessage,
   transitionRun,
+  validateInstalledSkills,
   chatContractVersion,
   chatStream,
   type ChatEvent,
@@ -34,6 +35,8 @@ export interface EngineAgentOptions {
   apiKey?: string;
   models: readonly string[];
   history?: AcpHistoryPersistence;
+  /** Trusted skills selected by the host for this client. */
+  skills?: Readonly<Record<string, { version: string; dependencies: Record<string, string>; instructions: string }>>;
   resolveModel?: (model: string) => { baseUrl: string; apiKey?: string; model: string; headers?: Record<string, string> };
 }
 
@@ -110,16 +113,15 @@ export class EngineAgentClient extends EventEmitter<ClientEvents> implements Age
             existing.tools = [];
             existing.toolRoutes.clear();
             this.#setTools(existing, getArray(params, "dynamicTools"));
-            const instructions = getString(params, "developerInstructions");
             existing.messages = existing.messages.filter((message) => !(isRecord(message) && message.role === "system"));
-            if (instructions) existing.messages.unshift({ role: "system", content: instructions });
+            existing.messages.unshift(...this.#systemMessages(params));
           }
           if (!existing) {
             const model = getString(params, "model") ?? this.options.models[0];
             if (!model || !this.options.models.includes(model)) throw new Error("Engine model is not configured.");
             const thread: EngineThread = { id, model, messages: [], tools: [], toolRoutes: new Map(), persist: !isRecord(params) || params.persistSession !== false };
             this.#setTools(thread, getArray(params, "dynamicTools"));
-            const instructions = getString(params, "developerInstructions");
+            const systemMessages = this.#systemMessages(params);
             if (method === "thread/resume") {
               const read = this.options.history?.read;
               if (!read) throw new Error("Engine thread history is unavailable.");
@@ -136,7 +138,7 @@ export class EngineAgentClient extends EventEmitter<ClientEvents> implements Age
               ));
               if (!found) throw new Error("Engine thread history was not found.");
             }
-            if (instructions) thread.messages.unshift({ role: "system", content: instructions });
+            thread.messages.unshift(...systemMessages);
             this.#threads.set(id, thread);
           }
           response = { thread: { id } };
@@ -204,6 +206,19 @@ export class EngineAgentClient extends EventEmitter<ClientEvents> implements Age
     const thread = id ? this.#threads.get(id) : undefined;
     if (!thread) throw new Error("Unknown Engine thread.");
     return thread;
+  }
+
+  #systemMessages(params: unknown): JsonValue[] {
+    const skills = this.options.skills ?? {};
+    const candidates = Object.fromEntries(Object.entries(skills).map(([name, skill]) =>
+      [name, [skill.version, skill.dependencies] as [string, Record<string, string>]],
+    ));
+    const ordered = validateInstalledSkills(candidates);
+    const instructions = getString(params, "developerInstructions");
+    return [
+      ...(instructions ? [{ role: "system", content: instructions }] : []),
+      ...ordered.map((name) => ({ role: "system", content: skills[name]!.instructions })),
+    ];
   }
 
   #setTools(thread: EngineThread, declarations: unknown[]): void {
