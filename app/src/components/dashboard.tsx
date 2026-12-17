@@ -103,9 +103,9 @@ export function App() {
             <p className="eyebrow">UM PRODUTO, DUAS FORMAS DE OPERAR</p>
             <h2>Automação agêntica para seus repositórios GitHub.</h2>
             <p>
-              O Vectora Bot consome a Vectora Engine sem depender do app desktop.
-              Escolha entre a operação hosted pela Vectora ou hospedar sua
-              própria instância; a configuração fica no Vectora Bot.
+              O Vectora Bot consome a Vectora Engine sem depender do app
+              desktop. Escolha entre a operação hosted pela Vectora ou hospedar
+              sua própria instância; a configuração fica no Vectora Bot.
             </p>
           </div>
         </motion.section>
@@ -183,8 +183,8 @@ export function App() {
               <span className="tag">GITHUB</span>
               <h3>Conectar pelo review-action</h3>
               <p>
-                Configure endpoint e token próprio do Vectora Bot no workflow para
-                chamar a instância hospedada ou seu endpoint self-hosted.
+                Configure endpoint e token próprio do Vectora Bot no workflow
+                para chamar a instância hospedada ou seu endpoint self-hosted.
               </p>
               <button disabled>
                 Configurar Action <span>→</span>

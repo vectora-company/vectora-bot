@@ -47,7 +47,7 @@ deve ser inferido localmente nem exigir tráfego de execução pelo Services.
 ## Migração do fluxo anterior
 
 As rotas antigas `gha-bot` e o fluxo anterior de `vectora-review-action`
-representavam jobs associados ao Vectora App/Company. O novo produto tem
+representavam jobs associados ao app Vectora e à Company. O novo produto tem
 runtime próprio: no self-hosted a Action chama o endpoint do usuário; no modo
 hospedado chama o endpoint operado pela Vectora. A API Services pode cuidar de
 login e entitlement, mas não deve ser proxy desses requests. Compatibilidade

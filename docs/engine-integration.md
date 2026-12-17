@@ -1,6 +1,6 @@
 # Integração com Vectora Engine
 
-O Vectora Bot é consumidor TypeScript da Engine. O backend Python do Vectora App usa
+O Vectora Bot é consumidor TypeScript da Engine. O backend Python do app Vectora usa
 a binding Python; os dois chegam à mesma implementação Rust. O Bot não chama
 uma cópia TypeScript do runtime.
 

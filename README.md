@@ -17,7 +17,7 @@ não há servidor HTTP separado. A lógica reutilizável
 de IA pertence à [Vectora Engine](https://github.com/vectora-company/engine), cuja
 API Rust é consumida pelo binding TypeScript. Durante o desenvolvimento, o Vectora Bot aponta diretamente para o checkout local da Engine; publicar uma versão npm
 não é necessário para avançar ou testar a integração. A Company não é
-o painel de configuração do Bot: ela fornece conta e acesso ao Vectora token
+o painel de configuração do Bot: ela fornece conta e acesso ao token da Vectora
 usado para login no Services. O dashboard pode apresentar a opção hospedada e
 o status da assinatura, mas a configuração operacional do Bot pertence ao
 próprio produto Vectora Bot.

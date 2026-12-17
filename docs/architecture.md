@@ -65,7 +65,7 @@ flowchart LR
 
 ## Painel web
 
-- React e Vite compõem o painel sem acoplamento ao processo desktop do Vectora.
+- React e Vite compõem o painel sem acoplamento ao processo desktop da Vectora.
 - TanStack Router controla rotas tipadas e navegação; TanStack Query mantém o
   estado remoto e políticas de cache/refetch.
 - Zustand fica reservado ao estado transitório de interface. Estado de API não

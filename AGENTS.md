@@ -6,7 +6,7 @@ usuário. A raiz do checkout é a fonte de configuração do produto. O app
 TypeScript consome a Vectora Engine pelo pacote npm e usa o Vectora Services
 principalmente para login/identidade e entitlement hospedado. Não trate as issues antigas do Services ou da Company
 como especificação deste produto: elas descrevem o fluxo anterior, no qual a
-Company era o painel e o Vectora App servia como host do modo self-hosted.
+Company era o painel e o app Vectora servia como host do modo self-hosted.
 
 ## Fronteiras
 
@@ -20,7 +20,7 @@ Company era o painel e o Vectora App servia como host do modo self-hosted.
 - **Vectora Services:** login/autenticação pelo Vectora token e APIs
   compartilhadas explicitamente contratadas. Não encaminhar cada chamada de
   GitHub, provider, Engine ou storage pelo Services.
-- **Vectora Company:** dashboard de conta e emissão/acesso ao Vectora token. Não é o
+- **Vectora Company:** dashboard de conta e emissão/acesso ao token da Vectora. Não é o
   frontend administrativo do Vectora Bot.
 - **Runtime do produto:** TanStack Start com Nitro em processo Node.js 22+ ou
   Bun para desktop/VPS;
