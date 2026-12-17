@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vectora-bot-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vectora-bot
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vectora-bot
+  template:
+    metadata:
+      labels:
+        app: vectora-bot
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: bot
+          image: vectora-bot:replace-with-pinned-tag
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: vectora-bot-config
+          env:
+            - name: VECTORA_GITHUB_PRIVATE_KEY_PATH
+              value: /run/github/app.pem
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: github-key
+              mountPath: /run/github
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: vectora-bot-data
+        - name: github-key
+          secret:
+            secretName: vectora-bot-github-key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vectora-bot
+spec:
+  selector:
+    app: vectora-bot
+  ports:
+    - port: 3000
+      targetPort: 3000

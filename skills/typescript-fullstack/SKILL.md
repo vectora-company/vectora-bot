@@ -2,7 +2,7 @@
 
 ## Quando usar
 
-Use em `app/`, UI React, server functions, server routes, middleware, CLI e configuração.
+Use em `src/backend/`, `src/renderer/`, contratos compartilhados, CLI e configuração.
 
 ## Diretrizes
 
@@ -11,7 +11,7 @@ Use em `app/`, UI React, server functions, server routes, middleware, CLI e conf
 - Separe server/client: credenciais, GitHub App, storage e operações privadas ficam no servidor, nunca no bundle ou em estado acessível ao navegador.
 - Use TanStack Query para estado remoto e Zustand apenas para estado transitório de UI. Evite duas fontes de verdade para configuração ou jobs.
 - Represente os estados de API e execução explicitamente; diferencie inicialização, indisponibilidade, erro parcial e sucesso.
-- Preserve suporte a Node e Bun e não introduza um servidor separado de Nitro/TanStack Start.
+- Preserve os processos e as fronteiras existentes do OpenBot e os contratos da Engine.
 
 ## Verificação
 
