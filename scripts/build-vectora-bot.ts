@@ -23,7 +23,7 @@ const bundled = join(output, "node_modules/@vectora/engine");
 await mkdir(join(bundled, "native"), { recursive: true });
 for (const file of ["package.json", "dist"]) await cp(join(engineRoot, file), join(bundled, file), { recursive: true });
 for (const file of ["index.js", "index.d.ts", ...binaries]) await cp(join(native, file), join(bundled, "native", file));
-await cp(join(engineRoot, "../../LICENSE"), join(bundled, "LICENSE"));
+await cp(resolve("../engine/LICENSE"), join(bundled, "LICENSE"));
 await writeFile(join(output, "package.json"), JSON.stringify({
   name: "@vectora/bot", version: "0.1.0", type: "module",
   description: "Vectora Bot standalone review server", license: "SEE LICENSE IN LICENSE",
