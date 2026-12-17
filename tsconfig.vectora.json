@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.node.json",
+  "include": [
+    "src/backend/agent/engine-agent-client*.ts",
+    "src/backend/vectora-bot/**/*.ts",
+    "src/main/github-connector-config*.ts",
+    "src/backend/**/*.d.ts"
+  ]
+}

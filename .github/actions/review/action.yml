@@ -1,0 +1,21 @@
+name: Vectora Bot review
+description: Request a review from a self-hosted Vectora Bot server.
+inputs:
+  endpoint:
+    description: HTTPS base URL of the Vectora Bot server
+    required: true
+  token:
+    description: Dedicated review API bearer token
+    required: true
+  installation-id:
+    description: GitHub App installation ID authorized for this repository
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VECTORA_REVIEW_ENDPOINT: ${{ inputs.endpoint }}
+        VECTORA_REVIEW_TOKEN: ${{ inputs.token }}
+        VECTORA_INSTALLATION_ID: ${{ inputs.installation-id }}
+      run: bash "${{ github.action_path }}/submit.sh"

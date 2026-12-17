@@ -1,130 +1,55 @@
-name: CI
-
+name: Vectora Bot CI
 on:
-  pull_request:
   push:
     branches: [main]
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  checks:
-    name: SCons / ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-    runs-on: ${{ matrix.os }}
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
-          path: gh-bot
-          persist-credentials: false
-      - uses: actions/checkout@v7
+          path: vectora-bot
+      - uses: actions/checkout@v4
         with:
           repository: vectora-company/engine
           ref: main
           path: engine
-          persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v4
         with:
-          node-version: "24"
-      - uses: pnpm/action-setup@v4
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
         with:
-          version: 11.5.0
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
+          bun-version: 1.4.2
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install Protocol Buffers compiler
-        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
-        with:
-          version: "36.2"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            engine -> engine/target
-      - name: Install SCons
-        run: python -m pip install scons
-      - name: Detect environment
-        working-directory: gh-bot
-        run: python utils/checks.py environment
-      - name: Install dependencies and run complete checks
-        working-directory: gh-bot
-        run: scons ci
-
-  pull-request-metadata:
-    if: github.event_name == 'pull_request'
-    name: Pull request title and description
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - name: Validate title and description
-        run: python utils/checks.py pr-metadata
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-
-  pre-commit:
-    if: github.event_name == 'pull_request'
-    name: Pre-commit hooks
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          path: gh-bot
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: vectora-company/engine
-          ref: main
-          path: engine
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.5.0
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Protocol Buffers compiler
-        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
-        with:
-          version: "36.2"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            engine -> engine/target
-      - name: Install repository tools
-        run: python -m pip install scons pre-commit
-      - name: Install linked Engine and GH Bot dependencies
-        working-directory: gh-bot
-        run: scons install
-      - name: Build local Engine binding
-        working-directory: gh-bot
-        run: pnpm engine:build
-      - name: Run hooks on PR changes
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        working-directory: gh-bot
-        run: pre-commit run --show-diff-on-failure --from-ref "$BASE_SHA" --to-ref "$HEAD_SHA"
-      - name: Ensure hooks did not modify files
-        working-directory: gh-bot
-        run: git diff --exit-code
+      - run: npm install -g pnpm@11.5.0
+      - name: Build Engine binding
+        working-directory: engine
+        run: |
+          pnpm --dir bindings/typescript install --frozen-lockfile
+          pnpm --dir bindings/typescript exec napi build --platform --esm --manifest-path native/Cargo.toml
+          pnpm --dir bindings/typescript exec tsc -p tsconfig.json
+      - name: Install Bot
+        working-directory: vectora-bot
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        working-directory: vectora-bot
+        run: |
+          bun run typecheck:node
+          bun run typecheck:renderer
+      - name: Integration tests
+        working-directory: vectora-bot
+        run: bun run test:desktop -- src/backend/vectora-bot src/backend/agent/engine-agent-client.test.ts
+      - name: Build desktop
+        working-directory: vectora-bot
+        run: bun run build

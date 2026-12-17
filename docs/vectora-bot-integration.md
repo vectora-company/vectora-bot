@@ -1,0 +1,108 @@
+# Vectora Bot integration
+
+## Standalone server
+
+Run `bun run bot:serve` with the following environment variables.
+The GitHub App must be installed on the allowed repositories with pull requests
+write permission and subscribe to pull request events. Configure its webhook
+URL to point to `/webhooks/github` through a TLS reverse proxy.
+
+| Variable | Value |
+| --- | --- |
+| `VECTORA_GITHUB_APP_ID` | Numeric GitHub App ID |
+| `VECTORA_GITHUB_PRIVATE_KEY_PATH` | Path to the App's RSA PEM private key |
+| `VECTORA_GITHUB_WEBHOOK_SECRET` | GitHub App webhook secret |
+| `VECTORA_GITHUB_REPOSITORIES` | Comma-separated `owner/repo` allowlist |
+| `VECTORA_GITHUB_INSTALLATIONS` | Comma-separated numeric installation IDs |
+| `VECTORA_ENGINE_BASE_URL` | OpenAI-compatible inference endpoint used by Engine |
+| `VECTORA_ENGINE_MODEL` | Model name configured at that endpoint |
+| `VECTORA_ENGINE_API_KEY` | Optional inference API key |
+| `VECTORA_BOT_DB_PATH` | SQLite file, defaults to `./data/vectora-bot.sqlite` |
+| `VECTORA_WEBHOOK_HOST` | Bind address, defaults to `127.0.0.1` |
+| `VECTORA_WEBHOOK_PORT` | Port, defaults to `3000` |
+| `VECTORA_REVIEW_TOKEN` | Optional dedicated bearer token that enables `POST /v1/reviews` |
+
+The server signs short-lived App JWTs, verifies installation ownership through
+GitHub, and requests repository-scoped installation tokens. Only explicitly
+allowed repositories and installations are accepted. Keep the private key and
+webhook secret outside source control. The standalone server waits for review
+completion; use a durable queue in front of it for long-running reviews.
+
+## GitHub Action
+
+The composite action in `.github/actions/review` submits the pull request
+revision to the opt-in review endpoint. Use a trusted, pinned commit when
+referencing the action from another repository. Configure the endpoint with
+HTTPS and store the dedicated token as an Actions secret. The installation ID
+must be included in the server's allowlist, along with the repository.
+
+```yaml
+on: pull_request
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: vectora-company/vectora-bot/.github/actions/review@<full-commit-sha>
+        with:
+          endpoint: ${{ vars.VECTORA_BOT_URL }}
+          token: ${{ secrets.VECTORA_REVIEW_TOKEN }}
+          installation-id: ${{ vars.VECTORA_GITHUB_INSTALLATION_ID }}
+```
+
+The action requires `bash`, `jq`, and `curl`. Fork pull requests generally
+cannot access repository secrets. Avoid running untrusted code with privileged
+`pull_request_target` credentials. The endpoint authenticates one configured
+token with access to the server's allowlist. It does not implement hosted
+accounts, tenant entitlements, or per-user authorization. Deploy separate
+instances or add a tenant-aware authorization layer for hosted use. A 202
+response means the revision is already being processed.
+
+The review boundary lives in `src/backend/vectora-bot`. It does not implement an
+agent runtime. The host connects `ReviewHost.runReview` to the Vectora Engine
+adapter and supplies an installation-scoped GitHub client.
+
+## Host integration
+
+1. Create a `SqliteReviewStore` with the host's SQLite connection. The isolated
+   `vectora_bot_reviews` table stores leases and receipts. Register its creation
+   with the host's schema migration policy before shipping.
+2. Create `GitHubReviews` with an installation resolver. The resolver must verify
+   that the installation belongs to the selected tenant and can access the
+   requested repository. Supply a GitHub API client and its bot user ID. Keep
+   installation tokens on the host.
+3. Implement `ReviewHost.authenticate` for the deployment mode. A self-hosted
+   endpoint can compare its configured bearer token with `bearerMatches`.
+   Hosted mode must also verify the tenant and entitlement. Never expose an
+   unauthenticated endpoint or use a desktop IPC credential for HTTP.
+4. Connect `resolveTarget` and `publishOnce` to `GitHubReviews.target` and
+   `GitHubReviews.publish`. Connect `runReview` to the Engine and propagate the
+   abort signal. Treat PR text and diffs as untrusted input.
+   `createEngineReviewer(engineOptions, model)` provides a tool-free reviewer
+   using the product's `EngineAgentClient` and returns the required function.
+5. Route POST requests to `handleReview` after selecting the authenticated host
+   context. Apply HTTP request limits and rate limits at the host boundary.
+
+For GitHub App events, `startWebhookServer({ host, secret, port })` exposes
+`POST /webhooks/github` on loopback by default. The host must be scoped to the
+installation and provide the same Engine adapter and GitHub resolver described
+above. Alternatively call `handleGitHubWebhook` from the existing hosted HTTP
+server. Both verify GitHub's SHA-256 signature before processing supported pull
+request events. A reverse proxy can provide public TLS for GitHub delivery.
+The handler waits for the review to finish. For deployments where reviews can
+exceed GitHub's webhook response deadline, enqueue the verified event in a
+durable host queue and process it with `handleGitHubWebhook` in a worker.
+
+## Request
+
+The version 1 JSON body contains `version`, `installationId`, `repository`,
+`pullRequest`, `headSha`, and `deliveryId`. The GitHub source is fetched using
+the installation client. The head is checked before execution and publication.
+The request is rejected when the head has changed.
+
+A SQLite lease prevents concurrent execution for the same installation,
+repository, pull request, and commit. A marked GitHub comment is updated on
+retry if publication succeeded before the local receipt was saved. A running
+request returns 202. A completed request returns its saved receipt.
+
+The standalone server implements GitHub App authentication and HTTP routing.
+Installation approval and hosted entitlement remain deployment responsibilities.

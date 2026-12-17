@@ -1,11 +1,8 @@
 .git
-.github
-.env
-.env.*
-!.env.example
-node_modules
 **/node_modules
-dist
+**/.env
+**/.env.*
+!**/.env.example
 coverage
-.pnpm-store
-.vscode
+dist
+out

@@ -1,36 +1,46 @@
-# Segurança
+# Security Policy
 
-O GH Bot processa conteúdo de repositórios, eventos GitHub e saídas de modelos.
-Essas entradas são não confiáveis. A instalação roda com as permissões que o
-operador concede e deve limitar cada integração a uma instalação/repositório.
+## Supported versions
 
-## Regras para implantação
+OpenBot ships a new release almost every day. Security fixes are made on `main` and included in the
+next release. No older release line is guaranteed to receive backports.
 
-- Crie uma instalação GitHub App com permissões mínimas e escolha os
-  repositórios explicitamente. Não use token pessoal amplo como padrão.
-- Use TLS em qualquer acesso remoto ao painel, endpoint do Bot ou API.
-- Restrinja o painel a loopback durante configuração inicial; antes de expor na
-  rede, habilite autenticação local e reverse proxy com TLS.
-- Armazene provider keys, credenciais de storage, Vectora token e chaves de
-  webhook apenas no armazenamento de segredos da instalação. Em Kubernetes,
-  use Secrets ou um secret manager externo.
-- Proteja o diretório de dados, backups e chaves de cifragem com permissões
-  restritas e retenção definida pelo operador.
-- Nunca execute conteúdo de issue, comentário, diff ou saída de modelo como
-  comando sem passar pelas ferramentas e políticas autorizadas da Engine.
+| Version | Supported |
+| --- | --- |
+| `main` / latest release | Yes |
+| Older releases | No guaranteed backports |
 
-## Modelo de ameaça
+## Reporting a vulnerability
 
-As superfícies incluem webhook forgery/replay, prompt injection em conteúdo de
-repositório, acesso cruzado entre instalações, SSRF por configuração de
-endpoint, exfiltração de credenciais por logs, callback forgery, concorrência
-de jobs e acesso indevido ao painel. Cada superfície precisa de validação,
-autorização, limites, redaction e testes antes de produção.
+Do not open a public issue. Use GitHub's **Security → Report a vulnerability** flow to submit a private
+security advisory. If private vulnerability reporting is unavailable, contact the maintainer through
+[their GitHub profile](https://github.com/NorbertBodziony) without publishing technical details.
 
-O contrato de autenticação da `review-action`, roteamento de endpoint para
-origins self-hosted e armazenamento/rotação de credenciais ainda está em
-desenho. Até estar implementado, não aceite requests públicos nem declare a
-instalação pronta para produção. O endpoint não deve tratar o Services como
-proxy de aplicação.
+Include:
 
-Reporte vulnerabilidades privadamente para `security@vectora.company`.
+- the affected version or commit;
+- impact and realistic attack scenario;
+- minimal reproduction steps or a proof of concept;
+- whether sensitive data may already have been exposed;
+- suggested remediation, if known.
+
+Remove unrelated credentials, tokens, personal data, conversations, and private files. You should
+receive an acknowledgement within seven days. Please allow a reasonable remediation window before
+public disclosure.
+
+## Current security model
+
+OpenBot is local-first but not sandboxed from the host on behalf of the user. Agents currently run with
+`danger-full-access` and `approvalPolicy: never`; they may access local files, execute commands, use
+the network, and control the embedded browser. This documented behavior alone is not a vulnerability.
+
+Security boundaries that should hold include:
+
+- remote pages cannot access Node.js, the preload bridge, managed attachments, or privileged IPC;
+- IPC calls are accepted only from the trusted application renderer;
+- managed attachment IDs cannot escape their canonical storage roots;
+- Codex and Claude credentials remain owned by their CLIs and are not copied into OpenBot storage;
+- diagnostics do not expose tokens or raw sensitive stderr;
+- a browser tab is scoped to its owning agent/thread in the application UI.
+
+Reports showing a bypass of those boundaries are welcome.
