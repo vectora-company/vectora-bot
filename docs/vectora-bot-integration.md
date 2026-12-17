@@ -25,8 +25,13 @@ URL to point to `/webhooks/github` through a TLS reverse proxy.
 The server signs short-lived App JWTs, verifies installation ownership through
 GitHub, and requests repository-scoped installation tokens. Only explicitly
 allowed repositories and installations are accepted. Keep the private key and
-webhook secret outside source control. The standalone server waits for review
-completion; use a durable queue in front of it for long-running reviews.
+webhook secret outside source control. The standalone server persists verified
+deliveries in SQLite and acknowledges them with HTTP 202. A background worker
+processes one review at a time per process. Expired leases are recovered after
+restart, transient failures are retried with backoff, and stale revisions are
+discarded. Keep the database on persistent storage. Failed jobs remain in
+`vectora_bot_review_jobs` for inspection. Back up the database with SQLite's
+backup facilities.
 
 ## GitHub Action
 
@@ -55,7 +60,7 @@ cannot access repository secrets. Avoid running untrusted code with privileged
 token with access to the server's allowlist. It does not implement hosted
 accounts, tenant entitlements, or per-user authorization. Deploy separate
 instances or add a tenant-aware authorization layer for hosted use. A 202
-response means the revision is already being processed.
+response means the revision is queued or already being processed.
 
 The review boundary lives in `src/backend/vectora-bot`. It does not implement an
 agent runtime. The host connects `ReviewHost.runReview` to the Vectora Engine
@@ -82,15 +87,16 @@ adapter and supplies an installation-scoped GitHub client.
 5. Route POST requests to `handleReview` after selecting the authenticated host
    context. Apply HTTP request limits and rate limits at the host boundary.
 
-For GitHub App events, `startWebhookServer({ host, secret, port })` exposes
+For GitHub App events, `startWebhookServer({ host, secret, port, queue })` exposes
 `POST /webhooks/github` on loopback by default. The host must be scoped to the
 installation and provide the same Engine adapter and GitHub resolver described
 above. Alternatively call `handleGitHubWebhook` from the existing hosted HTTP
 server. Both verify GitHub's SHA-256 signature before processing supported pull
 request events. A reverse proxy can provide public TLS for GitHub delivery.
-The handler waits for the review to finish. For deployments where reviews can
-exceed GitHub's webhook response deadline, enqueue the verified event in a
-durable host queue and process it with `handleGitHubWebhook` in a worker.
+Pass a `SqliteReviewQueue` and run `startReviewWorker` for durable delivery.
+The standalone entry point configures both automatically. Without a queue,
+the library handler waits for review completion. Stop the worker before closing
+its database connection.
 
 ## Request
 

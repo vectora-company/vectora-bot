@@ -23,7 +23,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vectora-company/engine
-          ref: main
+          # Keep CI and the native contract reproducible until the next Engine update.
+          ref: 820702027886aa7f0a3e5d395ba511c17ac54f24
           path: engine
       - uses: actions/setup-node@v4
         with:
@@ -32,6 +33,11 @@ jobs:
         with:
           bun-version: 1.4.2
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install Protocol Buffers compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+          protoc --version
       - run: npm install -g pnpm@11.5.0
       - name: Build Engine binding
         working-directory: engine

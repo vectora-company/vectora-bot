@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteReviewStore } from "./review-store";
+import { SqliteReviewQueue } from "./review-queue";
 import type { ReviewHost } from "./review";
 import { handleGitHubWebhook, startWebhookServer } from "./webhook";
 
@@ -27,6 +28,19 @@ function host(): ReviewHost {
   };
 }
 describe("GitHub webhook", () => {
+  it("acknowledges authenticated deliveries after durable enqueue without running inference", async () => {
+    const h = host();
+    const db = new DatabaseSync(":memory:");
+    dbs.push(db);
+    const queue = new SqliteReviewQueue(db);
+    const request = () => new Request("http://localhost", { method: "POST", headers: headers(), body: payload });
+    expect((await handleGitHubWebhook(request(), "wrong", h, queue)).status).toBe(401);
+    expect((await handleGitHubWebhook(request(), "hook-secret", h, queue)).status).toBe(202);
+    expect((await handleGitHubWebhook(request(), "hook-secret", h, queue)).status).toBe(202);
+    expect(h.runReview).not.toHaveBeenCalled();
+    expect(queue.claim()).not.toBeNull();
+    expect(queue.claim()).toBeNull();
+  });
   it("rejects invalid signatures and deduplicates valid deliveries", async () => {
     const h = host();
     const req = (body = payload) => new Request("http://localhost", { method: "POST", headers: headers(), body });

@@ -1,0 +1,106 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { handleReview, parseReviewInput, reviewKey, type ReviewHost, type ReviewInput } from "./review";
+
+const LEASE_MS = 60_000;
+const MAX_ATTEMPTS = 8;
+
+/** Durable delivery queue. GitHub can acknowledge delivery before inference finishes. */
+export class SqliteReviewQueue {
+  constructor(private readonly db: DatabaseSync, private readonly now = Date.now) {
+    db.exec(`CREATE TABLE IF NOT EXISTS vectora_bot_review_jobs (
+      job_key TEXT PRIMARY KEY, input TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0, available_at INTEGER NOT NULL,
+      owner TEXT, lease_until INTEGER NOT NULL DEFAULT 0, error TEXT
+    )`);
+  }
+
+  enqueue(value: ReviewInput): string {
+    const input = parseReviewInput(value);
+    const key = reviewKey(input);
+    this.db.prepare(`INSERT INTO vectora_bot_review_jobs(job_key,input,available_at)
+      VALUES (?,?,?) ON CONFLICT(job_key) DO NOTHING`).run(key, JSON.stringify(input), this.now());
+    return key;
+  }
+
+  claim(): { key: string; owner: string; input: ReviewInput; attempts: number } | null {
+    const owner = randomUUID();
+    const now = this.now();
+    const row = this.db.prepare(`UPDATE vectora_bot_review_jobs
+      SET state='running', owner=?, lease_until=?, attempts=attempts+1
+      WHERE job_key=(SELECT job_key FROM vectora_bot_review_jobs
+        WHERE (state='pending' AND available_at<=?) OR (state='running' AND lease_until<=?)
+        ORDER BY available_at, job_key LIMIT 1)
+      RETURNING job_key,input,attempts`).get(owner, now + LEASE_MS, now, now) as
+      { job_key: string; input: string; attempts: number } | undefined;
+    if (!row) return null;
+    return { key: row.job_key, owner, input: parseReviewInput(JSON.parse(row.input)), attempts: row.attempts };
+  }
+
+  renew(key: string, owner: string): boolean {
+    const now = this.now();
+    return this.db.prepare(`UPDATE vectora_bot_review_jobs SET lease_until=?
+      WHERE job_key=? AND owner=? AND state='running' AND lease_until>?`)
+      .run(now + LEASE_MS, key, owner, now).changes === 1;
+  }
+
+  finish(key: string, owner: string, state: "done" | "pending" | "failed", delay = 0, error: string | null = null): void {
+    this.db.prepare(`UPDATE vectora_bot_review_jobs SET state=?,available_at=?,error=?,owner=NULL,lease_until=0
+      WHERE job_key=? AND owner=? AND state='running' AND lease_until>?`)
+      .run(state, this.now() + delay, error, key, owner, this.now());
+  }
+}
+
+/** One worker per process; leases also permit multiple processes and crash recovery. */
+export function startReviewWorker(queue: SqliteReviewQueue, host: ReviewHost): () => Promise<void> {
+  const controller = new AbortController();
+  let active: Promise<void> | undefined;
+  const tick = () => {
+    if (active || controller.signal.aborted) return;
+    active = (async () => {
+      const job = queue.claim();
+      if (!job) return;
+      const local = new AbortController();
+      const abort = () => local.abort();
+      controller.signal.addEventListener("abort", abort, { once: true });
+      const heartbeat = setInterval(() => {
+        try { if (!queue.renew(job.key, job.owner)) abort(); } catch { abort(); }
+      }, LEASE_MS / 3);
+      heartbeat.unref();
+      try {
+        const request = new Request("http://localhost/review", {
+          method: "POST", body: JSON.stringify(job.input), signal: local.signal,
+        });
+        const response = await handleReview(request, {
+          authenticate: async () => true,
+          resolveTarget: (input) => host.resolveTarget(input),
+          runReview: (target, signal) => host.runReview(target, signal),
+          publishOnce: (input, result, key) => host.publishOnce(input, result, key),
+          store: host.store,
+        });
+        if (response.status === 200) queue.finish(job.key, job.owner, "done");
+        else {
+          const result = await response.json() as { error?: string };
+          const retry = response.status >= 500 || response.status === 202 || result.error === "lease_lost";
+          queue.finish(job.key, job.owner, retry && job.attempts < MAX_ATTEMPTS ? "pending" : "failed",
+            Math.min(300_000, 1000 * 2 ** Math.min(job.attempts, 8)), result.error ?? "review_unavailable");
+        }
+      } catch {
+        queue.finish(job.key, job.owner, job.attempts < MAX_ATTEMPTS ? "pending" : "failed",
+          5000, "worker_failed");
+      } finally {
+        clearInterval(heartbeat);
+        controller.signal.removeEventListener("abort", abort);
+      }
+    })().catch(() => { /* Database failures leave jobs available after lease expiry. */ })
+      .finally(() => { active = undefined; });
+  };
+  const timer = setInterval(tick, 1000);
+  timer.unref();
+  tick();
+  return async () => {
+    clearInterval(timer);
+    controller.abort();
+    await active;
+  };
+}

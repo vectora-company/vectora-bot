@@ -12,6 +12,10 @@ const inputSchema = z.object({
   deliveryId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
 }).strict();
 
+export function parseReviewInput(value: unknown): ReviewInput {
+  return inputSchema.parse(value);
+}
+
 export type ReviewInput = z.infer<typeof inputSchema>;
 export type ReviewTarget = {
   repository: string;
@@ -94,7 +98,7 @@ export async function handleReview(request: Request, host: ReviewHost): Promise<
   }
   let input: ReviewInput;
   try {
-    input = inputSchema.parse(await readJson(request));
+    input = parseReviewInput(await readJson(request));
   } catch {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }

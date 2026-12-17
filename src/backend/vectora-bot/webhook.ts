@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { z } from "zod";
-import { bearerMatches, handleReview, type ReviewHost } from "./review";
+import { bearerMatches, handleReview, parseReviewInput, type ReviewHost } from "./review";
+import type { SqliteReviewQueue } from "./review-queue";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
 const eventSchema = z.object({
@@ -21,7 +22,8 @@ export function verifyGitHubSignature(body: Uint8Array, signature: string | null
 }
 
 /** Authenticate GitHub before translating an event into the shared review contract. */
-export async function handleGitHubWebhook(request: Request, secret: string, host: ReviewHost): Promise<Response> {
+export async function handleGitHubWebhook(request: Request, secret: string, host: ReviewHost,
+  queue?: SqliteReviewQueue): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const reader = request.body?.getReader();
   if (!reader) return new Response(null, { status: 400 });
@@ -58,12 +60,25 @@ export async function handleGitHubWebhook(request: Request, secret: string, host
   if (!["opened", "synchronize", "reopened", "ready_for_review"].includes(event.action)) {
     return new Response(null, { status: 204 });
   }
+  let input;
+  try {
+    input = parseReviewInput({ version: 1, installationId: event.installation.id,
+      repository: event.repository.full_name, pullRequest: event.pull_request.number,
+      headSha: event.pull_request.head.sha, deliveryId });
+  } catch {
+    return Response.json({ error: "invalid_request" }, { status: 400 });
+  }
+  if (queue) {
+    try {
+      return Response.json({ status: "queued", key: queue.enqueue(input) }, { status: 202 });
+    } catch {
+      return Response.json({ error: "storage_unavailable" }, { status: 503 });
+    }
+  }
   const internal = new Request("http://localhost/review", {
     method: "POST",
     signal: request.signal,
-    body: JSON.stringify({ version: 1, installationId: event.installation.id,
-      repository: event.repository.full_name, pullRequest: event.pull_request.number,
-      headSha: event.pull_request.head.sha, deliveryId }),
+    body: JSON.stringify(input),
   });
   // The external request has already passed GitHub's HMAC verification.
   return handleReview(internal, {
@@ -77,7 +92,7 @@ export async function handleGitHubWebhook(request: Request, secret: string, host
 
 /** Standalone host entry point. Bind locally by default and terminate TLS at the host proxy. */
 export function startWebhookServer(options: {
-  host: ReviewHost; secret: string; port: number; hostname?: string; reviewToken?: string;
+  host: ReviewHost; secret: string; port: number; hostname?: string; reviewToken?: string; queue?: SqliteReviewQueue;
 }): Server {
   if (!options.secret) throw new Error("A GitHub webhook secret is required");
   const server = createServer(async (incoming, outgoing) => {
@@ -116,7 +131,7 @@ export function startWebhookServer(options: {
         ? await handleReview(request, { authenticate: async (req) => bearerMatches(req.headers.get("authorization"), options.reviewToken ?? ""),
             resolveTarget: (input) => options.host.resolveTarget(input), runReview: (target, signal) => options.host.runReview(target, signal),
             publishOnce: (input, result, key) => options.host.publishOnce(input, result, key), store: options.host.store })
-        : await handleGitHubWebhook(request, options.secret, options.host);
+        : await handleGitHubWebhook(request, options.secret, options.host, options.queue);
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     } catch {

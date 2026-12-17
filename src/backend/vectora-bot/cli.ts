@@ -6,6 +6,7 @@ import { createEngineReviewer } from "./engine-review";
 import { GitHubReviews } from "./github";
 import { GitHubAppResolver } from "./github-app";
 import { SqliteReviewStore } from "./review-store";
+import { SqliteReviewQueue, startReviewWorker } from "./review-queue";
 import { startWebhookServer } from "./webhook";
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -38,13 +39,21 @@ export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
   try {
     db.exec("PRAGMA busy_timeout = 5000");
     const store = new SqliteReviewStore(db);
+    const queue = new SqliteReviewQueue(db);
+    const host = { authenticate: async () => false, resolveTarget: (input: Parameters<typeof github.target>[0]) => github.target(input),
+      publishOnce: (input: Parameters<typeof github.publish>[0], result: Parameters<typeof github.publish>[1],
+        key: string) => github.publish(input, result, key), runReview, store };
     const server = startWebhookServer({ secret, port, hostname: env.VECTORA_WEBHOOK_HOST ?? "127.0.0.1",
       ...(env.VECTORA_REVIEW_TOKEN?.trim() ? { reviewToken: env.VECTORA_REVIEW_TOKEN.trim() } : {}),
-      host: { authenticate: async () => false, resolveTarget: (input) => github.target(input),
-        publishOnce: (input, result, key) => github.publish(input, result, key), runReview, store } });
-    return { server, close: () => new Promise<void>((resolveClose, reject) => {
-      server.close((error) => { db.close(); if (error) reject(error); else resolveClose(); });
-    }) };
+      host, queue });
+    const stopWorker = startReviewWorker(queue, host);
+    let closing: Promise<void> | undefined;
+    return { server, close: () => closing ??= (async () => {
+      const closed = new Promise<void>((resolveClose, reject) =>
+        server.close((error) => error ? reject(error) : resolveClose()));
+      await Promise.all([closed, stopWorker()]);
+      db.close();
+    })() };
   } catch (error) {
     db.close();
     throw error;
