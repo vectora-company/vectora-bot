@@ -7,6 +7,7 @@ import { GitHubReviews } from "./github";
 import { GitHubAppResolver } from "./github-app";
 import { SqliteReviewStore } from "./review-store";
 import { SqliteReviewQueue, startReviewWorker } from "./review-queue";
+import { ServicesIdentity } from "./services-identity";
 import { startWebhookServer } from "./webhook";
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -16,6 +17,14 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
 }
 
 export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
+  const mode = env.VECTORA_BOT_MODE ?? "self-hosted";
+  if (mode !== "self-hosted" && mode !== "hosted") throw new Error("Invalid VECTORA_BOT_MODE");
+  const identity = mode === "hosted"
+    ? new ServicesIdentity(required(env, "VECTORA_SERVICES_URL")) : null;
+  const hostedToken = identity ? required(env, "VECTORA_HOSTED_ACCOUNT_TOKEN") : null;
+  const authorizeHosted = async () => {
+    return !identity || !hostedToken || await identity.hasHosted(hostedToken);
+  };
   const appId = required(env, "VECTORA_GITHUB_APP_ID");
   const privateKey = readFileSync(required(env, "VECTORA_GITHUB_PRIVATE_KEY_PATH"), "utf8");
   const secret = required(env, "VECTORA_GITHUB_WEBHOOK_SECRET");
@@ -40,9 +49,15 @@ export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
     db.exec("PRAGMA busy_timeout = 5000");
     const store = new SqliteReviewStore(db);
     const queue = new SqliteReviewQueue(db);
-    const host = { authenticate: async () => false, resolveTarget: (input: Parameters<typeof github.target>[0]) => github.target(input),
+    const host = { authenticate: async () => false, resolveTarget: async (input: Parameters<typeof github.target>[0]) => {
+        if (!await authorizeHosted()) return null;
+        return github.target(input);
+      },
       publishOnce: (input: Parameters<typeof github.publish>[0], result: Parameters<typeof github.publish>[1],
-        key: string) => github.publish(input, result, key), runReview, store };
+        key: string) => authorizeHosted().then((allowed) => {
+          if (!allowed) throw new Error("Hosted entitlement is required");
+          return github.publish(input, result, key);
+        }), runReview, store };
     const server = startWebhookServer({ secret, port, hostname: env.VECTORA_WEBHOOK_HOST ?? "127.0.0.1",
       ...(env.VECTORA_REVIEW_TOKEN?.trim() ? { reviewToken: env.VECTORA_REVIEW_TOKEN.trim() } : {}),
       host, queue });
@@ -61,7 +76,14 @@ export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
+  if (process.argv[2] === "identity") {
+    void (async () => {
+      const identity = new ServicesIdentity(required(process.env, "VECTORA_SERVICES_URL"));
+      const license = await identity.validate(required(process.env, "VECTORA_TOKEN"));
+      console.log(JSON.stringify({ valid: license.valid, tier: license.tier, status: license.status }));
+      if (!license.valid) process.exitCode = 1;
+    })().catch(() => { console.error("Vectora Bot: identity validation failed"); process.exitCode = 1; });
+  } else try {
     const app = startVectoraBot();
     app.server.on("error", () => { console.error("Vectora Bot: HTTP server failed"); process.exitCode = 1; });
     app.server.on("listening", () => console.log("Vectora Bot webhook server listening"));

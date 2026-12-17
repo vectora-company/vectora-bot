@@ -25,7 +25,18 @@ if a schema change requires it, the matching database backup.
 
 Self-hosted operators supply and pay for infrastructure, inference and GitHub
 credentials. Review payloads go directly to the configured inference endpoint.
-Hosted operation requires separate identity and entitlement integration.
+Self-hosted mode is the default and requires no Services account.
+
+To check a Vectora token, run `vectora-bot identity` with
+`VECTORA_SERVICES_URL` and `VECTORA_TOKEN` set. Free accounts can validate
+their identity and operate self-hosted.
+
+For a dedicated hosted instance, set `VECTORA_BOT_MODE=hosted`,
+`VECTORA_SERVICES_URL` and `VECTORA_HOSTED_ACCOUNT_TOKEN`. The instance
+validates the account with Services before accessing or publishing reviews.
+The current policy accepts active or trial Pro subscriptions. Services receives
+only the account token and client version. This mode provisions one account per
+instance. It does not provide multi-tenant routing or a separate Bot subscription.
 
 ## Standalone server
 
