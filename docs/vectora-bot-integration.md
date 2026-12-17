@@ -1,5 +1,32 @@
 # Vectora Bot integration
 
+## Standalone distribution
+
+The review server runs on Node.js 24 or later without Electron. Build the
+Engine TypeScript binding for the target platform, then run `bun run bot:package`.
+The generated package is in `.openbot-build/vectora-bot`. Run `npm pack` there
+to create an installable tarball, and install it with `npm install -g <tarball>`.
+Start it with `vectora-bot` after setting the environment below. The package
+bundles the compiled Engine binding for the build platform and architecture.
+Build a separate package for each target. The Engine npm package is not
+currently available from the public registry.
+
+Build a Linux image with `docker build -f Dockerfile.bot -t vectora-bot:local .`.
+Mount persistent storage at `/data`, mount the GitHub App key read-only, and
+pass the environment variables below. The build compiles Rust and can require
+substantial time, memory and disk space.
+
+For Kubernetes, adapt `deploy/kubernetes/bot.yaml` to a pinned image and create
+the `vectora-bot-config` and `vectora-bot-github-key` Secrets first. The latter
+must contain `app.pem`. Configure TLS ingress separately. The example uses one
+replica and a persistent volume for SQLite. Back up the database using SQLite
+backup tooling before upgrades. Roll back by restoring the previous image and,
+if a schema change requires it, the matching database backup.
+
+Self-hosted operators supply and pay for infrastructure, inference and GitHub
+credentials. Review payloads go directly to the configured inference endpoint.
+Hosted operation requires separate identity and entitlement integration.
+
 ## Standalone server
 
 Run `bun run bot:serve` with the following environment variables.

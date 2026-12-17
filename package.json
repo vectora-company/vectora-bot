@@ -136,6 +136,7 @@
     "engine:install": "pnpm --dir ../engine/bindings/typescript install --frozen-lockfile",
     "engine:build": "pnpm --dir ../engine/bindings/typescript build",
     "bot:serve": "bun src/backend/vectora-bot/cli.ts",
+    "bot:package": "bun scripts/build-vectora-bot.ts",
     "dev": "bun scripts/dev-services.ts app",
     "dev:api": "bun scripts/dev-services.ts api",
     "dev:apns-key": "bun scripts/dev-apns-key.ts",

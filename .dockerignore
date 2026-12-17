@@ -6,3 +6,11 @@
 coverage
 dist
 out
+**/target
+**/.venv
+**/dist
+**/out
+.openbot-build
+.openbot
+**/*.pem
+**/*.sqlite*

@@ -47,7 +47,7 @@ jobs:
         working-directory: engine
         run: |
           pnpm --dir bindings/typescript install --frozen-lockfile
-          pnpm --dir bindings/typescript exec napi build --platform --esm --manifest-path native/Cargo.toml
+          pnpm --dir bindings/typescript exec napi build --platform --esm --manifest-path native/Cargo.toml --output-dir native
           pnpm --dir bindings/typescript exec tsc -p tsconfig.json
       - name: Install Bot
         working-directory: vectora-bot
@@ -63,3 +63,8 @@ jobs:
       - name: Build desktop
         working-directory: vectora-bot
         run: bun run build
+      - name: Package standalone server
+        working-directory: vectora-bot
+        run: |
+          bun run bot:package
+          node --input-type=module -e "await import('./.openbot-build/vectora-bot/bin/vectora-bot.js')"
