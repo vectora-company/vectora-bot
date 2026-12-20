@@ -199,3 +199,23 @@ concorrente para a mesma instalação/repositório/PR/commit, e o comentário
 marcado do Bot é atualizado em retry se a publicação ocorreu antes do recibo
 ser salvo. Conteúdo de PR é dado não confiável: o review instrui o modelo a
 não seguir instruções vindas do diff e nunca recebe tokens do GitHub.
+
+## Chat local e testes do runtime
+
+Configure `VECTORA_ENGINE_BASE_URL`, `VECTORA_ENGINE_MODEL` e, se necessário,
+`VECTORA_ENGINE_API_KEY`. `VECTORA_BOT_DB_PATH` seleciona o SQLite do operador
+e `VECTORA_CHAT_THREAD` seleciona a sessão local. O chat não exige
+configuração do GitHub.
+
+```sh
+vectora-bot chat
+scons check
+pre-commit run --all-files
+VECTORA_TEST_ENGINE=1 bun run test
+VECTORA_TEST_PROVIDER=1 bun run test -- src/host-provider.integration.test.ts
+```
+
+Os dois últimos comandos exigem o binding nativo compilado. O último também
+usa o endpoint e a credencial configurados, enviando uma solicitação ao modelo.
+Os testes do runtime com provedor roteirizado exercitam a Engine nativa,
+aprovação, isolamento, deduplicação e reinício.

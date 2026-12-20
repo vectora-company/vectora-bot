@@ -1,0 +1,194 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { ChatEvent } from "@vectora/engine";
+import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
+import { loadEngine, type HostEngine } from "./engine-loader.js";
+import { HostRuntime } from "./host-runtime.js";
+import { SessionStore } from "./session-store.js";
+
+const who: ChannelIdentity = { operator: "op", channel: "memory", user: "alice", thread: "one" };
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), "bot-host-"));
+  const path = join(dir, "operator.sqlite");
+  const store = new SessionStore(path);
+  return { path, store, close() { store.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+
+describe("sessões locais", () => {
+  it("isola operadores, usuários e threads, deduplica e bloqueia concorrência", () => {
+    const f = fixture();
+    try {
+      const first = f.store.claimMessage({ ...who, id: "m1", text: "olá" });
+      expect(first.lease).toBeTruthy();
+      expect(() => f.store.claimMessage({ ...who, id: "m1", text: "alterado" })).toThrow(/reutilizado/);
+      expect(f.store.claimMessage({ ...who, id: "m1", text: "olá" }).lease).toBeUndefined();
+      expect(() => f.store.claimMessage({ ...who, id: "m2", text: "outro" })).toThrow(/pendente/);
+      expect(f.store.getTurn(JSON.stringify(["op", "memory", "bob", "one"]), first.turn.id)).toBeNull();
+      f.store.release(first.session, first.lease!);
+      expect(f.store.recover(who).map((t) => t.id)).toEqual([first.turn.id]);
+      f.store.cancelRecovery(who, first.turn.id);
+      expect(f.store.claimMessage({ ...who, id: "m2", text: "outro" }).lease).toBeTruthy();
+    } finally { f.close(); }
+  });
+  it("recusa efeitos com lease liberado", () => {
+    const f = fixture();
+    try {
+      const c = f.store.claimMessage({ ...who, id: "m", text: "hi" });
+      f.store.release(c.session, c.lease!);
+      expect(() => f.store.saveNote(c.session, c.lease!, "call", "x")).toThrow(/Lease/);
+    } finally { f.close(); }
+  });
+});
+
+// The provider is scripted. All contracts, authorization and loop transitions
+// still run in the native Engine binding.
+describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nativo", () => {
+  async function setup(responses: ChatEvent[][]) {
+    const { binding } = await loadEngine();
+    let index = 0;
+    const engine: HostEngine = { ...binding, async *chatStream() {
+      const events = responses[index++];
+      if (!events) throw new Error("Provider scripted exhausted");
+      yield* events;
+    } };
+    const sent: string[] = [];
+    const approvals: { turnId: string; digest: string }[] = [];
+    const channel: ChannelAdapter = {
+      async send(_who, text) { sent.push(text); },
+      async requestApproval(_who, turnId, request) { approvals.push({ turnId, digest: request.binding_digest }); },
+    };
+    return { engine, channel, sent, approvals };
+  }
+  const done = (text: string): ChatEvent[] => [
+    { contract_version: 1, type: "text_delta", text },
+    { contract_version: 1, type: "completed", finish_reason: "stop" },
+  ];
+  const note: ChatEvent[] = [
+    { contract_version: 1, type: "tool_call_delta",
+      call: { index: 0, id: "call-1", name: "note.save", arguments_fragment: '{"text":"lembrete"}' } },
+    { contract_version: 1, type: "completed", finish_reason: "tool_calls" },
+  ];
+  it("persiste aprovação, reinicia e executa uma única vez", async () => {
+    const f = fixture();
+    const t = await setup([note, done("Salvo")]);
+    const options = { baseUrl: "http://localhost/v1", model: "test" };
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, options);
+      await runtime.receive({ ...who, id: "m1", text: "salve uma nota" });
+      expect(t.approvals).toHaveLength(1);
+      expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(0);
+      const reopened = new SessionStore(f.path);
+      try {
+        const resumed = new HostRuntime(t.engine, reopened, t.channel, options);
+        await resumed.resume(who);
+        const a = t.approvals[0]!;
+        await expect(resumed.approve({ ...who, user: "bob", turnId: a.turnId,
+          bindingDigest: a.digest, approved: true })).rejects.toThrow();
+        await resumed.approve({ ...who, turnId: a.turnId, bindingDigest: a.digest, approved: true });
+        expect(t.sent).toEqual(["Salvo"]);
+        expect(reopened.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(1);
+        await expect(resumed.approve({ ...who, turnId: a.turnId, bindingDigest: a.digest, approved: true })).rejects.toThrow();
+        await resumed.receive({ ...who, id: "m1", text: "salve uma nota" });
+        expect(t.sent).toHaveLength(1);
+      } finally { reopened.close(); }
+    } finally { f.close(); }
+  });
+  it("não executa nenhuma chamada enquanto o lote aguarda todas as aprovações", async () => {
+    const f = fixture();
+    const batch: ChatEvent[] = [
+      { contract_version: 1, type: "tool_call_delta", call: { index: 0, id: "read", name: "time.now", arguments_fragment: "{}" } },
+      { contract_version: 1, type: "tool_call_delta", call: { index: 1, id: "a", name: "note.save", arguments_fragment: '{"text":"A"}' } },
+      { contract_version: 1, type: "tool_call_delta", call: { index: 2, id: "b", name: "note.save", arguments_fragment: '{"text":"B"}' } },
+      { contract_version: 1, type: "completed", finish_reason: "tool_calls" },
+    ];
+    const t = await setup([batch, done("feito")]);
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { baseUrl: "http://localhost/v1", model: "test" });
+      await runtime.receive({ ...who, id: "batch", text: "salve" });
+      expect(t.approvals).toHaveLength(2);
+      const first = t.approvals[0]!;
+      const second = t.approvals[1]!;
+      await runtime.approve({ ...who, turnId: first.turnId, bindingDigest: first.digest, approved: true });
+      expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(0);
+      await runtime.approve({ ...who, turnId: second.turnId, bindingDigest: second.digest, approved: true });
+      expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(2);
+      expect(t.sent).toEqual(["feito"]);
+    } finally { f.close(); }
+  });
+  it("reconcilia um efeito interrompido sem repeti-lo", async () => {
+    const f = fixture();
+    const t = await setup([note]);
+    t.engine.submitToolResult = () => { throw new Error("interrupção simulada"); };
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { baseUrl: "http://localhost/v1", model: "test" });
+      await runtime.receive({ ...who, id: "crash", text: "salve" });
+      const a = t.approvals[0]!;
+      await expect(runtime.approve({ ...who, turnId: a.turnId, bindingDigest: a.digest, approved: true }))
+        .rejects.toThrow(/interrupção/);
+      expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(1);
+      const [turn] = f.store.recover(who);
+      expect(turn?.checkpoint?.loop.phase).toBe("recovery_required");
+      await runtime.reconcileAndCancel(who, a.turnId, [{
+        contract_version: t.engine.toolResultContractVersion(), run_id: a.turnId, turn_id: a.turnId,
+        call_id: "call-1", tool_name: "note.save", status: "cancelled", effect_state: "applied", parts: [],
+      }]);
+      expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(1);
+      expect(t.sent).toHaveLength(0);
+    } finally { f.close(); }
+  });
+  it("cancela aprovação expirada sem aplicar efeito", async () => {
+    const f = fixture();
+    const t = await setup([note]);
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { baseUrl: "http://localhost/v1", model: "test" });
+      await runtime.receive({ ...who, id: "expired", text: "salve" });
+      const a = t.approvals[0]!;
+      f.store.db.prepare("UPDATE host_turns SET checkpoint=json_set(checkpoint, '$.policy.snapshot.expires_at_ms', 1) WHERE id=?").run(a.turnId);
+      await runtime.approve({ ...who, turnId: a.turnId, bindingDigest: a.digest, approved: true });
+      expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(0);
+    } finally { f.close(); }
+  });
+  it("cancela uma chamada ao provedor sem executar ferramentas", async () => {
+    const f = fixture();
+    const t = await setup([]);
+    t.engine.chatStream = async function* () {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      yield* done("tarde");
+    };
+    const controller = new AbortController();
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { baseUrl: "http://localhost/v1", model: "test" });
+      const running = runtime.receive({ ...who, id: "cancel", text: "oi" }, controller.signal);
+      setTimeout(() => controller.abort(), 10);
+      await running;
+      expect(f.store.db.prepare("SELECT status FROM host_turns").get()?.status).toBe("cancelled");
+      expect(t.sent).toHaveLength(0);
+    } finally { f.close(); }
+  });
+  it("nega sem executar e mantém o turno cancelado", async () => {
+    const f = fixture();
+    const t = await setup([note]);
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { baseUrl: "http://localhost/v1", model: "test" });
+      await runtime.receive({ ...who, id: "m", text: "salve" });
+      const a = t.approvals[0]!;
+      await runtime.approve({ ...who, turnId: a.turnId, bindingDigest: a.digest, approved: false });
+      expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(0);
+    } finally { f.close(); }
+  });
+  it("recupera histórico e não repete turno concluído", async () => {
+    const f = fixture();
+    const t = await setup([done("Olá"), done("Segundo")]);
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { baseUrl: "http://localhost/v1", model: "test" });
+      await runtime.receive({ ...who, id: "1", text: "oi" });
+      await runtime.receive({ ...who, id: "2", text: "mais" });
+      expect(t.sent).toEqual(["Olá", "Segundo"]);
+      const history = f.store.claimMessage({ ...who, id: "3", text: "novo" });
+      expect(history.history).toHaveLength(4);
+      f.store.release(history.session, history.lease!);
+    } finally { f.close(); }
+  });
+});

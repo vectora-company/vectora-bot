@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { engineSetupHint, resolveEngine } from "../src/engine-path.js";
@@ -55,7 +55,7 @@ for (const file of ["package.json", "dist"]) {
 for (const file of ["index.js", "index.d.ts", ...binaries]) {
   await cp(join(native, file), join(bundled, "native", file));
 }
-const license = [join(engine.root, "LICENSE"), join(dirname(dirname(bindingDir)), "LICENSE")]
+const license = [join(engine.root, "LICENSE"), join(dirname(dirname(realpathSync(bindingDir))), "LICENSE")]
   .find((path) => existsSync(path));
 if (!license) throw new Error("Engine license not found.");
 await cp(license, join(bundled, "LICENSE"));

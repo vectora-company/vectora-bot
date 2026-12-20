@@ -1,0 +1,265 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { ChatCompletion, ChatRequest, ToolContract, ToolResult } from "@vectora/engine";
+import type { HostEngine } from "./engine-loader.js";
+import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
+import { LEASE_MS, SessionStore, type Checkpoint } from "./session-store.js";
+import { executeHostTool, hostTools } from "./tools.js";
+
+export interface HostOptions { baseUrl: string; model: string; apiKey?: string }
+const digest = (s: string) => createHash("sha256").update(s).digest("hex");
+const operation = () => randomUUID();
+const assistantMessage = (c: ChatCompletion): ChatRequest["messages"][number] =>
+  ({ role: "assistant", content: c.content, ...(c.tool_calls.length ? { tool_calls: c.tool_calls } : {}) });
+
+/** Channel host. The Engine owns the run, policy and model/tool state machines. */
+export class HostRuntime {
+  private readonly tools: ToolContract[];
+  constructor(private readonly engine: HostEngine, private readonly store: SessionStore,
+    private readonly channel: ChannelAdapter, private readonly options: HostOptions) {
+    this.tools = hostTools(engine.toolContractVersion());
+  }
+  async receive(message: ChannelMessage, signal?: AbortSignal): Promise<void> {
+    const claim = this.store.claimMessage(message);
+    if (!claim.lease) return;
+    const { session, lease, turn, history } = claim;
+    await this.withLease(session, lease, turn.id, async () => {
+      const id = turn.id;
+      const run = this.engine.transitionRun(this.engine.createRun({
+        contract_version: this.engine.runContractVersion(), run_id: id, turn_id: id,
+        thread_id: digest(session), idempotency_key: digest(JSON.stringify([session, message.id])),
+        actor_id: message.user, scope_id: message.operator, model: this.options.model,
+        capabilities: this.tools.map((tool) => tool.required_capability),
+      }), "running");
+      const policy = await this.engine.sqliteToolPolicySave(this.store.path, session, run, {
+        contract_version: this.engine.toolPolicyContractVersion(), run_id: id, turn_id: id,
+        thread_id: run.identity.thread_id, actor_id: message.user, scope_id: message.operator,
+        policy_digest: digest(JSON.stringify(this.tools)), revision: "1",
+        approval_mode: "require_all_effects", expires_at_ms: Date.now() + 300_000,
+      }, operation(), Date.now());
+      const checkpoint: Checkpoint = { run, policy, loop: this.engine.startModelToolLoop(id, id, {
+        max_model_turns: 12, max_tool_calls: 24,
+      }), messages: [...history, { role: "user", content: message.text }] };
+      this.store.save(session, lease, id, "running", checkpoint);
+      await this.drive(message, session, lease, id, checkpoint, signal);
+    });
+  }
+
+  async resume(identity: ChannelIdentity): Promise<void> {
+    const session = sessionKey(identity);
+    const interrupted = this.store.recover(identity);
+    if (interrupted.length) throw new Error("Há turnos interrompidos para reconciliação manual: " +
+      interrupted.map((turn) => turn.id).join(", "));
+    for (const turn of this.store.pending(session)) {
+      const cp = turn.checkpoint!;
+      for (const request of cp.policy.approval_requests) {
+        if (cp.policy.approval_grants.some((grant) => grant.binding_digest === request.binding_digest)) continue;
+        const call = cp.completion?.tool_calls.find((value) =>
+          typeof value === "object" && value !== null && !Array.isArray(value) && value.id === request.call_id);
+        await this.channel.requestApproval(identity, turn.id, request,
+          call && typeof call === "object" && !Array.isArray(call) ? call.arguments : undefined);
+      }
+    }
+  }
+
+  /** Cancel an interrupted turn only after the operator has confirmed every uncertain effect. */
+  async reconcileAndCancel(identity: ChannelIdentity, id: string, outcomes: ToolResult[]): Promise<void> {
+    const session = sessionKey(identity);
+    const { lease, turn } = this.store.claimRecovery(session, id);
+    try {
+      const cp = turn.checkpoint;
+      if (!cp) {
+        if (outcomes.length) throw new Error("Resultados inesperados");
+        this.store.release(session, lease);
+        this.store.cancelRecovery(identity, id);
+        return;
+      }
+      if (["awaiting_tool_results", "cancelling", "recovery_required"].includes(cp.loop.phase))
+        cp.loop = this.engine.recoverModelToolLoop(cp.loop).state;
+      cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
+      for (const result of outcomes) cp.loop = this.engine.reconcileToolResult(cp.loop, result).state;
+      if (cp.loop.phase !== "cancelled") throw new Error("Há efeitos pendentes de reconciliação");
+      if (cp.run.status !== "recovery_required")
+        cp.run = this.engine.transitionRun(cp.run, "recovery_required");
+      cp.run = this.engine.transitionRun(cp.run, "cancelled");
+      this.store.save(session, lease, id, "cancelled", cp);
+    } finally { this.store.release(session, lease); }
+  }
+
+  async approve(answer: ChannelApproval, signal?: AbortSignal): Promise<void> {
+    const session = sessionKey(answer);
+    const { lease, turn } = this.store.claimApproval(session, answer.turnId);
+    await this.withLease(session, lease, turn.id, async () => {
+      const cp = turn.checkpoint!;
+      const request = cp.policy.approval_requests.find((r) => r.binding_digest === answer.bindingDigest);
+      if (!request || !cp.completion) throw new Error("Aprovação não corresponde ao turno");
+      if (!answer.approved || (cp.policy.snapshot.expires_at_ms ?? Infinity) <= Date.now()) {
+        cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
+        cp.run = this.engine.transitionRun(cp.run, "cancelled");
+        this.store.save(session, lease, turn.id, "cancelled", cp);
+        await this.channel.send(answer, "Ação negada. Turno cancelado.");
+        return;
+      }
+      this.store.save(session, lease, turn.id, "running", cp);
+      const now = Date.now();
+      cp.policy = await this.engine.sqliteToolPolicyRecordApproval(this.store.path, session, cp.policy,
+        request, { contract_version: this.engine.toolPolicyContractVersion(), binding_digest: request.binding_digest,
+          approved_by: answer.user, issued_at_ms: now, expires_at_ms: now + 300_000 }, operation(), now);
+      cp.run = this.engine.transitionRun(cp.run, "running");
+      await this.authorizeAndContinue(answer, session, lease, turn.id, cp, signal);
+    }, true);
+  }
+
+  private async authorizeAndContinue(identity: ChannelIdentity, session: string, lease: string,
+    id: string, cp: Checkpoint, signal?: AbortSignal): Promise<void> {
+    if (!cp.completion) throw new Error("Conclusão ausente");
+    const result = await this.engine.sqliteToolPolicyAuthorize(this.store.path, session, cp.policy,
+      cp.run, cp.completion, this.tools, {}, operation(), Date.now());
+    cp.policy = result.state;
+    if (result.evaluation.status === "awaiting_approval") {
+      cp.run = this.engine.transitionRun(cp.run, "waiting_approval");
+      this.store.save(session, lease, id, "approval", cp);
+      for (const decision of result.evaluation.decisions) {
+        if (decision.decision === "require_approval")
+          await this.channel.requestApproval(identity, id, decision.request,
+            (cp.completion.tool_calls.find((call) =>
+              typeof call === "object" && call !== null && !Array.isArray(call) && call.id === decision.request.call_id) as
+              { arguments?: unknown } | undefined)?.arguments);
+      }
+      return;
+    }
+    const dispatch = result.evaluation.dispatch;
+    if (!dispatch) throw new Error("A Engine não autorizou o lote");
+    // Persist the boundary before any adapter can perform an effect.
+    cp.run = this.engine.transitionRun(cp.run, "tool_running");
+    this.store.save(session, lease, id, "executing", cp);
+    let transition = this.engine.acceptModelTurn(cp.loop, cp.completion, dispatch);
+    cp.loop = transition.state;
+    // The accepted loop contains the pending call identities needed for recovery.
+    this.store.save(session, lease, id, "executing", cp);
+    if (transition.action.action === "stopped") throw new Error("Limite do runtime atingido");
+    if (transition.action.action === "complete") throw new Error("Estado inesperado");
+    if (transition.action.action === "execute_tools" || transition.action.action === "continue_with_tool_results") {
+      const assistant = transition.action.assistant_completion;
+      cp.messages.push(assistantMessage(assistant));
+      const results: ToolResult[] = transition.action.action === "continue_with_tool_results"
+        ? transition.action.results : [...transition.action.immediate_results];
+      if (transition.action.action === "execute_tools") {
+        for (const invocation of transition.action.invocations) {
+          if (invocation.decision !== "invoke") throw new Error("Invocação inválida");
+          if (signal?.aborted) throw new Error("Turno cancelado");
+          const call = invocation.call as unknown as { id: string; name: string; arguments: unknown };
+          const contract = this.tools.find((t) => t.name === call.name);
+          if (!contract) throw new Error("Ferramenta não registrada");
+          this.store.renew(session, lease);
+          const text = executeHostTool(this.store, session, lease, id, call);
+          const result: ToolResult = { contract_version: this.engine.toolResultContractVersion(),
+            run_id: id, turn_id: id, call_id: call.id, tool_name: call.name, status: "succeeded",
+            effect_state: contract.effect === "read_only" ? "not_applicable" : "applied",
+            parts: [{ type: "text", text }] };
+          this.engine.validateToolResultOutput(contract, result);
+          transition = this.engine.submitToolResult(cp.loop, result);
+          cp.loop = transition.state;
+          if (transition.action.action === "continue_with_tool_results") {
+            results.splice(0, results.length, ...transition.action.results);
+          } else if (transition.action.action !== "awaiting_tool_results") throw new Error("Estado de ferramenta inesperado");
+          this.store.save(session, lease, id, "executing", cp);
+        }
+      }
+      if (cp.loop.phase !== "awaiting_model") throw new Error("Lote incompleto");
+      cp.run = this.engine.transitionRun(cp.run, "running");
+      for (const result of results) cp.messages.push(this.engine.toolResultToChatMessage(result));
+      delete cp.completion;
+      this.store.save(session, lease, id, "running", cp);
+      await this.drive(identity, session, lease, id, cp, signal);
+      return;
+    }
+    throw new Error("Transição inesperada");
+  }
+
+  private async drive(identity: ChannelIdentity, session: string, lease: string, id: string,
+    cp: Checkpoint, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
+      cp.run = this.engine.transitionRun(cp.run, "cancelled");
+      this.store.save(session, lease, id, "cancelled", cp);
+      return;
+    }
+    cp.run = this.engine.transitionRun(cp.run, "waiting_provider");
+    this.store.save(session, lease, id, "running", cp);
+    const events = [];
+    const stream = this.engine.chatStream({ base_url: this.options.baseUrl,
+      ...(this.options.apiKey ? { api_key: this.options.apiKey } : {}) }, {
+      contract_version: this.engine.chatContractVersion(), model: this.options.model,
+      messages: cp.messages, tools: this.engine.toolChatDefinitions(this.tools),
+    })[Symbol.asyncIterator]();
+    try {
+      for (;;) {
+        const next = await nextWithSignal(stream, signal);
+        if (next.done) break;
+        events.push(next.value);
+        if (events.length > 100_000) throw new Error("Stream excedeu o limite");
+      }
+    } catch (error) {
+      if (!signal?.aborted) throw error;
+      cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
+      cp.run = this.engine.transitionRun(cp.run, "cancelled");
+      this.store.save(session, lease, id, "cancelled", cp);
+      return;
+    } finally {
+      const closing = stream.return?.(undefined).catch(() => {});
+      if (!signal?.aborted) await closing;
+    }
+    cp.run = this.engine.transitionRun(cp.run, "running");
+    const completion = this.engine.assembleTurn({ turn_id: id, max_text_bytes: 1_000_000,
+      max_tool_calls: 24, max_tool_argument_bytes: 64_000 }, events);
+    if (!completion.tool_calls.length) {
+      // The Engine still validates the final model turn against the loop state.
+      const evaluated = await this.engine.sqliteToolPolicyAuthorize(this.store.path, session, cp.policy,
+        cp.run, completion, this.tools, {}, operation(), Date.now());
+      if (!evaluated.evaluation.dispatch) throw new Error("Conclusão sem despacho válido");
+      const finished = this.engine.acceptModelTurn(cp.loop, completion, evaluated.evaluation.dispatch);
+      if (finished.action.action !== "complete") throw new Error("Turno incompleto");
+      cp.loop = finished.state;
+      cp.run = this.engine.transitionRun(this.engine.transitionRun(cp.run, "verifying"), "completed");
+      cp.messages.push(assistantMessage(completion));
+      this.store.save(session, lease, id, "completed", cp, completion.content);
+      await this.channel.send(identity, completion.content);
+      return;
+    }
+    cp.completion = completion;
+    await this.authorizeAndContinue(identity, session, lease, id, cp, signal);
+  }
+
+  private async withLease(session: string, lease: string, id: string, fn: () => Promise<void>, approval = false) {
+    const heartbeat = setInterval(() => { try { this.store.renew(session, lease); } catch { /* fenced on next write */ } }, LEASE_MS / 3);
+    heartbeat.unref();
+    try { await fn(); }
+    catch (error) {
+      const turn = this.store.getTurn(session, id);
+      // Invalid approval must leave the valid request available to its owner.
+      if (turn && (turn.status === "running" || turn.status === "executing" || (!approval && turn.status === "approval"))) {
+        try {
+          if (turn.checkpoint && ["awaiting_tool_results", "cancelling", "recovery_required"].includes(turn.checkpoint.loop.phase)) {
+            turn.checkpoint.loop = this.engine.recoverModelToolLoop(turn.checkpoint.loop).state;
+          }
+          if (turn.checkpoint && ["running", "waiting_provider", "tool_running", "waiting_approval"].includes(turn.checkpoint.run.status)) {
+            turn.checkpoint.run = this.engine.transitionRun(turn.checkpoint.run, "recovery_required");
+          }
+          this.store.save(session, lease, id, "recovery", turn.checkpoint);
+        } catch { /* A lost lease must never overwrite another owner. */ }
+      }
+      throw error;
+    } finally { clearInterval(heartbeat); this.store.release(session, lease); }
+  }
+}
+
+async function nextWithSignal<T>(iterator: AsyncIterator<T>, signal?: AbortSignal): Promise<IteratorResult<T>> {
+  if (!signal) return iterator.next();
+  if (signal.aborted) throw new Error("Turno cancelado");
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new Error("Turno cancelado"));
+    signal.addEventListener("abort", abort, { once: true });
+    iterator.next().then((v) => { signal.removeEventListener("abort", abort); resolve(v); },
+      (e: unknown) => { signal.removeEventListener("abort", abort); reject(e); });
+  });
+}

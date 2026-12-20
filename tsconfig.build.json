@@ -4,7 +4,12 @@
     "noEmit": false,
     "declaration": true,
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    "paths": {
+      "@vectora/engine": [
+        "../engine/bindings/typescript/dist/index.d.ts"
+      ]
+    }
   },
   "include": [
     "src/**/*.ts"

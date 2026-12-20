@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { runCliChat } from "./cli-chat.js";
 import { createEngineReviewer } from "./engine-review.js";
 import { loadEngine } from "./engine-loader.js";
 import { engineSetupHint, packageRoot, readEnginePin, resolveEngine } from "./engine-path.js";
@@ -81,6 +82,7 @@ export const USAGE = `Vectora Bot ${VERSION} — self-hosted agent in your chann
 
 Usage:
   vectora-bot [serve]       Start the webhook/review server (default)
+  vectora-bot chat           Chat local com sessões e aprovações
   vectora-bot config-check  Validate configuration without network access
   vectora-bot identity      Validate a Vectora token against Services
   vectora-bot engine        Show the resolved Engine checkout and binding status
@@ -121,6 +123,9 @@ export async function main(
         }
         return 0;
       }
+      case "chat":
+        await runCliChat(env);
+        return 0;
       case "config-check": {
         const config = readBotConfig(env);
         new GitHubAppResolver({ appId: config.VECTORA_GITHUB_APP_ID,

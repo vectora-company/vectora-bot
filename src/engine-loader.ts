@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { engineSetupHint, readEnginePin, resolveEngine, type ResolvedEngine } from "./engine-path.js";
 
@@ -35,7 +36,7 @@ export interface EngineBinding {
 }
 
 export interface LoadedEngine {
-  binding: EngineBinding;
+  binding: HostEngine;
   resolved: ResolvedEngine;
 }
 
@@ -65,5 +66,64 @@ export async function loadEngine(
   if (binding.chatContractVersion() !== expected) {
     throw new Error("Engine chat contract does not match engine.json. Rebuild the pinned Engine.");
   }
-  return { binding: binding as EngineBinding, resolved };
+  const host = binding as Partial<HostEngine>;
+  const required = ["assembleTurn", "runContractVersion", "createRun", "transitionRun",
+    "toolContractVersion", "toolPolicyContractVersion", "toolResultContractVersion",
+    "toolChatDefinitions", "validateToolResultOutput", "toolResultToChatMessage",
+    "startModelToolLoop", "acceptModelTurn", "submitToolResult", "recoverModelToolLoop",
+    "cancelModelToolLoop", "reconcileToolResult", "sqliteToolPolicySave", "sqliteToolPolicyAuthorize",
+    "sqliteToolPolicyRecordApproval"] as const;
+  if (required.some((name) => typeof host[name] !== "function")) {
+    throw new Error("Engine binding lacks the host runtime contract. Rebuild the pinned Engine.");
+  }
+  const bindingHost = host as HostEngine;
+  // Node and the native binding may link different SQLite libraries. On Unix
+  // their independent lock bookkeeping is unsafe inside one process.
+  const policyCall = <T>(method: string, args: unknown[]): Promise<T> => new Promise((resolve, reject) => {
+    const program = `
+      const chunks = [];
+      for await (const chunk of process.stdin) chunks.push(chunk);
+      try {
+        const args = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const binding = await import(process.argv[1]);
+        const result = await binding[process.argv[2]](...args);
+        process.stdout.write(JSON.stringify({ result }));
+      } catch {
+        process.stdout.write(JSON.stringify({ error: true }));
+        process.exitCode = 1;
+      }
+    `;
+    const child = spawn(process.versions.bun ? "node" : process.execPath, ["--input-type=module", "-e", program, entry, method],
+      { stdio: ["pipe", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { output += chunk; if (output.length > 16_000_000) child.kill(); });
+    child.stderr.resume();
+    child.on("error", reject);
+    child.on("close", (code) => {
+      try {
+        const value = JSON.parse(output) as { result: T; error?: boolean };
+        if (code !== 0 || value.error) throw new Error("Falha na política durável da Engine");
+        resolve(value.result);
+      } catch { reject(new Error("Falha na política durável da Engine")); }
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify(args));
+  });
+  return { binding: { ...bindingHost,
+    sqliteToolPolicySave: (...args) => policyCall("sqliteToolPolicySave", args),
+    sqliteToolPolicyAuthorize: (...args) => policyCall("sqliteToolPolicyAuthorize", args),
+    sqliteToolPolicyRecordApproval: (...args) => policyCall("sqliteToolPolicyRecordApproval", args),
+  }, resolved };
 }
+
+/** Native runtime operations used by the channel host. */
+export type HostEngine = Pick<typeof import("@vectora/engine"),
+  | "chatContractVersion" | "chatStream" | "assembleTurn"
+  | "runContractVersion" | "createRun" | "transitionRun"
+  | "toolContractVersion" | "toolPolicyContractVersion" | "toolResultContractVersion"
+  | "toolChatDefinitions" | "validateToolResultOutput" | "toolResultToChatMessage"
+  | "startModelToolLoop" | "acceptModelTurn" | "submitToolResult"
+  | "recoverModelToolLoop" | "cancelModelToolLoop" | "reconcileToolResult"
+  | "sqliteToolPolicySave" | "sqliteToolPolicyAuthorize" | "sqliteToolPolicyRecordApproval"
+>;

@@ -139,3 +139,27 @@ As fases estão rastreadas em #15 (runtime do host), #16 (GitHub),
 #17 (WhatsApp), #18 (Slack, Discord e Telegram) e #19 (painel).
 A distribuição e a operação dos dois modos são acompanhadas em #21.
 A issue #2 reúne os critérios gerais.
+
+## Runtime do host
+
+O adapter de canal autentica o operador, usuário e thread antes de entregar
+mensagens e respostas de aprovação ao host. A identidade integra a chave da
+sessão. O chat local usa o usuário do sistema e a thread configurada.
+O host mantém histórico e leases no SQLite do operador. A Engine valida
+contratos, transições, chamadas, política e recibos de aprovação. O host
+executa somente ferramentas registradas após autorização do lote inteiro.
+O conteúdo apresentado para aprovação inclui os argumentos da chamada.
+
+O arquivo SQLite é compartilhado com o ledger da Engine. As operações
+SQLite nativas da Engine rodam em um processo auxiliar para evitar conflitos
+entre bibliotecas SQLite carregadas no mesmo processo. Os dados passam por
+stdin, sem credenciais em argumentos de processo.
+
+Turnos interrompidos ficam em recuperação. O host nunca repete efeitos
+automaticamente. O chat permite cancelar o turno após o operador verificar
+os efeitos. A negativa ou expiração de uma aprovação cancela o turno.
+A entrega ao canal ocorre após persistir o resultado, e depende da garantia
+de entrega do adapter.
+
+O adapter em memória serve como referência. Canais externos, migração do
+review, memória, compactação, MCP, skills e painel ficam em outras fases.

@@ -8,3 +8,8 @@ import type { EngineBinding } from "./engine-loader.js";
 
 const binding: EngineBinding = { chatContractVersion, chatStream };
 void binding;
+
+import * as native from "@vectora/engine";
+import type { HostEngine } from "./engine-loader.js";
+const hostBinding: HostEngine = native;
+void hostBinding;
