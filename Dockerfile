@@ -1,9 +1,9 @@
 FROM oven/bun:1.4.5 AS bun
 FROM node:24-bookworm AS build
-ARG ENGINE_REV=820702027886aa7f0a3e5d395ba511c17ac54f24
+ARG ENGINE_REV=1afd7c3dd6487d2d9bc5822fb54e8b24f051dc11
 ENV CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=0
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git build-essential clang cmake pkg-config libssl-dev protobuf-compiler python3 \
+    ca-certificates curl git build-essential clang cmake pkg-config libssl-dev python3 \
     && rm -rf /var/lib/apt/lists/*
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.95.0
 ENV PATH="/root/.cargo/bin:${PATH}"

@@ -10,6 +10,6 @@
 
 - Use Vitest e fixtures próximas ao módulo. Mocke apenas fronteiras externas e mantenha o contrato observado.
 - Considere entrada malformada, autenticação/autorização, timeout, retry, concorrência, reinício e efeitos repetidos conforme o fluxo.
-- Typecheck do servidor: `bun run typecheck`. Use `bun run test`; se retornar sucesso por `--passWithNoTests`, confirme que os arquivos esperados foram descobertos.
-- Rode `scons lint`/`scons tests` para validar o workspace completo quando o escopo atravessar a integração com Engine.
+- `bun run check` roda typecheck (contra os tipos-fonte da Engine do checkout irmão) e a suíte Vitest. Confirme que os arquivos de teste esperados foram descobertos.
+- Sem o binding nativo compilado, injete fakes na fronteira da Engine e declare o que não foi validado contra o binding real.
 - Não declare cobertura total sem medi-la. Testes que não foram descobertos ou cuja integração não conectou não contam como validação.

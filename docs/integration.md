@@ -1,86 +1,138 @@
-# Vectora Bot integration
+# Vectora Bot: instalação e integração
 
-## Standalone distribution
+O Vectora Bot é um servidor simples de review de pull requests no GitHub:
+self-hosted, com o modelo do operador, consumindo a Vectora Engine (Rust)
+pelo binding TypeScript. Não há interface de agente genérico nem dashboard.
 
-The review server runs on Node.js 24 or later without Electron. Build the
-Engine TypeScript binding for the target platform, then run `bun run bot:package`.
-The generated package is in `.vectora-build/vectora-bot`. Run `npm pack` there
-to create an installable tarball, and install it with `npm install -g <tarball>`.
-Start it with `vectora-bot` after setting the environment below. The package
-bundles the compiled Engine binding for the build platform and architecture.
-Build a separate package for each target. The Engine npm package is not
-currently available from the public registry.
+## Instalação global e a Engine
 
-Build a Linux image with `docker build -t vectora-bot:local .`.
-Mount persistent storage at `/data`, mount the GitHub App key read-only, and
-pass the environment variables below. The build compiles Rust and can require
-substantial time, memory and disk space.
+Pré-requisitos: Node.js 24+, Git e Rust 1.95+ (rustup). A Engine ainda não
+foi publicada no Cargo/npm. Temporariamente, o Bot a consome via clone do
+GitHub:
 
-For Kubernetes, adapt `deploy/kubernetes/bot.yaml` to a pinned image and create
-the `vectora-bot-config` and `vectora-bot-github-key` Secrets first. The latter
-must contain `app.pem`. Configure TLS ingress separately. The example uses one
-replica and a persistent volume for SQLite. Back up the database using SQLite
-backup tooling before upgrades. Roll back by restoring the previous image and,
-if a schema change requires it, the matching database backup.
+```bash
+npm install -g git+https://github.com/vectora-company/vectora-bot.git
+```
 
-Self-hosted operators supply and pay for infrastructure, inference and GitHub
-credentials. Review payloads go directly to the configured inference endpoint.
-Self-hosted mode is the default and requires no Services account.
+Na instalação, o `postinstall` do Bot:
 
-To check a Vectora token, run `vectora-bot identity` with
-`VECTORA_SERVICES_URL` and `VECTORA_TOKEN` set. Free accounts can validate
-their identity and operate self-hosted.
+1. verifica os pré-requisitos (`git`, `cargo`, `rustc`, `npm`) e falha com
+   instruções claras se algo faltar;
+2. clona a revisão fixada da Engine ([`engine.json`](../engine.json)) para o
+   diretório de dados do usuário, usando as credenciais Git do operador
+   (funciona com o repositório privado);
+3. instala as dependências do binding TypeScript e compila o binding nativo
+   em modo release;
+4. importa o binding compilado para confirmar que ele carrega.
 
-For a dedicated hosted instance, set `VECTORA_BOT_MODE=hosted`,
-`VECTORA_SERVICES_URL` and `VECTORA_HOSTED_ACCOUNT_TOKEN`. The instance
-validates the account with Services before accessing or publishing reviews.
-The current policy accepts active or trial Pro subscriptions. Services receives
-only the account token and client version. This mode provisions one account per
-instance. It does not provide multi-tenant routing or a separate Bot subscription.
+Onde a Engine fica:
 
-## Standalone server
-
-Run `bun run bot:serve` with the following environment variables.
-For a local configuration check, run `vectora-bot config-check`. It validates
-the settings and GitHub App private key without contacting external services.
-The result explicitly reports that network connectivity has not been verified.
-The GitHub App must be installed on the allowed repositories with pull requests
-write permission and subscribe to pull request events. Configure its webhook
-URL to point to `/webhooks/github` through a TLS reverse proxy.
-
-| Variable | Value |
+| SO | Clone da Engine |
 | --- | --- |
-| `VECTORA_GITHUB_APP_ID` | Numeric GitHub App ID |
-| `VECTORA_GITHUB_PRIVATE_KEY_PATH` | Path to the App's RSA PEM private key |
-| `VECTORA_GITHUB_WEBHOOK_SECRET` | GitHub App webhook secret |
-| `VECTORA_GITHUB_REPOSITORIES` | Comma-separated `owner/repo` allowlist |
-| `VECTORA_GITHUB_INSTALLATIONS` | Comma-separated numeric installation IDs |
-| `VECTORA_ENGINE_BASE_URL` | OpenAI-compatible inference endpoint used by Engine |
-| `VECTORA_ENGINE_MODEL` | Model name configured at that endpoint |
-| `VECTORA_ENGINE_API_KEY` | Optional inference API key |
-| `VECTORA_BOT_DB_PATH` | SQLite file, defaults to `./data/vectora-bot.sqlite` |
-| `VECTORA_WEBHOOK_HOST` | Bind address, defaults to `127.0.0.1` |
-| `VECTORA_WEBHOOK_PORT` | Port, defaults to `3000` |
-| `VECTORA_REVIEW_TOKEN` | Optional dedicated bearer token that enables `POST /v1/reviews` |
+| Linux | `$XDG_DATA_HOME/vectora-bot/engine` (padrão `~/.local/share/vectora-bot/engine`) |
+| macOS | `~/Library/Application Support/vectora-bot/engine` |
+| Windows | `%LOCALAPPDATA%\vectora-bot\engine` |
 
-The server signs short-lived App JWTs, verifies installation ownership through
-GitHub, and requests repository-scoped installation tokens. Only explicitly
-allowed repositories and installations are accepted. Keep the private key and
-webhook secret outside source control. The standalone server persists verified
-deliveries in SQLite and acknowledges them with HTTP 202. A background worker
-processes one review at a time per process. Expired leases are recovered after
-restart, transient failures are retried with backoff, and stale revisions are
-discarded. Keep the database on persistent storage. Failed jobs remain in
-`vectora_bot_review_jobs` for inspection. Back up the database with SQLite's
-backup facilities.
+Comandos relacionados:
+
+```bash
+vectora-bot engine         # revisão fixada, onde foi resolvida, se está compilada
+vectora-bot setup-engine   # refaz o que o postinstall faz (ex.: após --ignore-scripts)
+```
+
+### Overrides da Engine
+
+| Variável | Efeito |
+| --- | --- |
+| `VECTORA_ENGINE_PATH` | Checkout da Engine (raiz do repo ou `bindings/typescript`) a usar em runtime, com prioridade sobre os demais |
+| `VECTORA_ENGINE_HOME` | Onde o postinstall clona a Engine (padrão: diretório de dados acima) |
+| `VECTORA_ENGINE_REPO` | URL do repositório da Engine no clone do postinstall |
+| `VECTORA_ENGINE_REF` | Revisão/branch/tag a clonar no postinstall (padrão: `engine.json`) |
+| `VECTORA_ENGINE_SKIP_POSTINSTALL=1` | Pula a preparação da Engine na instalação |
+| `VECTORA_ENGINE_POSTINSTALL_DRY_RUN=1` | Mostra o plano do postinstall sem executar |
+
+Em runtime, a resolução é: `VECTORA_ENGINE_PATH`, checkout irmão `../engine`
+(desenvolvimento), Engine preparada pelo postinstall e, por último, um
+binding empacotado em `node_modules/@vectora/engine` (pacote standalone).
+Um checkout encontrado mas sem binding compilado gera erro explícito com a
+instrução de correção, em vez de cair silenciosamente para outro.
+
+### Migração quando a Engine for publicada
+
+Quando a Engine sair no Cargo/npm, `@vectora/engine` entra como dependência
+normal de registry no `package.json`, o `postinstall`, o `engine.json` e a
+resolução por caminho são removidos, e o Bot passa a importar o pacote
+diretamente. Até lá, atualizar a Engine é mudar a revisão em `engine.json`
+(e o `ENGINE_REV` do Dockerfile) e reinstalar/rodar `setup-engine`.
+
+## Servidor standalone
+
+```bash
+vectora-bot config-check   # valida configuração e chave, sem rede
+vectora-bot serve          # sobe webhook + worker da fila
+```
+
+O GitHub App deve estar instalado nos repositórios permitidos, com permissão
+de escrita em pull requests e assinatura de eventos de pull request. Aponte o
+webhook para `POST /webhooks/github` atrás de um reverse proxy com TLS.
+
+| Variável | Valor |
+| --- | --- |
+| `VECTORA_GITHUB_APP_ID` | ID numérico do GitHub App |
+| `VECTORA_GITHUB_PRIVATE_KEY_PATH` | Caminho da chave privada RSA (PEM) do App |
+| `VECTORA_GITHUB_WEBHOOK_SECRET` | Segredo do webhook do GitHub App |
+| `VECTORA_GITHUB_REPOSITORIES` | Allowlist `owner/repo` separada por vírgulas |
+| `VECTORA_GITHUB_INSTALLATIONS` | IDs numéricos de instalação, separados por vírgulas |
+| `VECTORA_ENGINE_BASE_URL` | Endpoint OpenAI-compatível do modelo do operador |
+| `VECTORA_ENGINE_MODEL` | Nome do modelo nesse endpoint |
+| `VECTORA_ENGINE_API_KEY` | Chave opcional do endpoint de inferência |
+| `VECTORA_BOT_DB_PATH` | Arquivo SQLite (padrão `./data/vectora-bot.sqlite`) |
+| `VECTORA_WEBHOOK_HOST` | Endereço de bind (padrão `127.0.0.1`) |
+| `VECTORA_WEBHOOK_PORT` | Porta (padrão `3000`) |
+| `VECTORA_REVIEW_TOKEN` | Token opcional que habilita `POST /v1/reviews` (Action) |
+| `VECTORA_BOT_MODE` | `self-hosted` (padrão) ou `hosted` |
+| `VECTORA_SERVICES_URL` | URL do Services (modo hospedado e `identity`) |
+| `VECTORA_HOSTED_ACCOUNT_TOKEN` | Token da conta (modo hospedado) |
+| `VECTORA_TOKEN` | Token validado pelo comando `identity` |
+
+Rotas HTTP:
+
+- `POST /webhooks/github` — eventos do GitHub App (assinatura HMAC validada).
+- `POST /v1/reviews` — submissão da GitHub Action (Bearer `VECTORA_REVIEW_TOKEN`).
+- `GET /v1/reviews/{key}` — status do job da Action (mesmo Bearer).
+- `GET /healthz` — saúde do processo, sem autenticação (probes).
+
+O servidor assina JWTs curtos do App, verifica a instalação e pede tokens de
+instalação escopados ao repositório. Só repositórios e instalações da
+allowlist são aceitos. Entregas verificadas são persistidas em SQLite e
+confirmadas com HTTP 202; um worker processa uma revisão por vez por
+processo, leases expirados são recuperados após reinício, falhas transitórias
+têm retry com backoff e revisões obsoletas são descartadas. Mantenha o banco
+em armazenamento persistente e faça backup com as ferramentas do SQLite.
+
+Operadores self-hosted fornecem e pagam infraestrutura, inferência e
+credenciais do GitHub. O payload do review vai direto para o endpoint de
+inferência configurado. Self-hosted é o padrão e não exige conta no Services.
+
+## Modo hospedado (opcional)
+
+Com `VECTORA_BOT_MODE=hosted`, `VECTORA_SERVICES_URL` e
+`VECTORA_HOSTED_ACCOUNT_TOKEN`, a instância valida a conta no Services antes
+de acessar ou publicar reviews (política atual: assinatura Pro ativa ou
+trial). O Services recebe só o token da conta e a versão do cliente; ele não
+fica no caminho de cada execução nem recebe o conteúdo dos PRs. Uma instância
+atende uma conta; não há roteamento multi-tenant.
+
+Para checar um token: `vectora-bot identity` com `VECTORA_SERVICES_URL` e
+`VECTORA_TOKEN`. Contas gratuitas podem validar a identidade e operar
+self-hosted.
 
 ## GitHub Action
 
-The composite action in `.github/actions/review` submits the pull request
-revision to the opt-in review endpoint. Use a trusted, pinned commit when
-referencing the action from another repository. Configure the endpoint with
-HTTPS and store the dedicated token as an Actions secret. The installation ID
-must be included in the server's allowlist, along with the repository.
+A action composta em `.github/actions/review` submete a revisão do PR para o
+endpoint opt-in do Bot. Use um commit fixado ao referenciá-la de outro
+repositório, configure o endpoint com HTTPS e guarde o token como secret do
+Actions. O ID de instalação precisa estar na allowlist do servidor.
 
 ```yaml
 on: pull_request
@@ -95,63 +147,46 @@ jobs:
           installation-id: ${{ vars.VECTORA_GITHUB_INSTALLATION_ID }}
 ```
 
-The action requires `bash`, `jq`, and `curl`. Fork pull requests generally
-cannot access repository secrets. Avoid running untrusted code with privileged
-`pull_request_target` credentials. The endpoint authenticates one configured
-token with access to the server's allowlist. It does not implement hosted
-accounts, tenant entitlements, or per-user authorization. Deploy separate
-instances or add a tenant-aware authorization layer for hosted use. A 202
-response contains a job key. The action polls `GET /v1/reviews/{key}` with
-the same bearer until the job completes or fails, with a ten-minute timeout.
-Completed jobs include the GitHub comment URL in `receipt.url`.
+A action exige `bash`, `jq` e `curl`, faz polling em `GET /v1/reviews/{key}`
+por até dez minutos e a URL do comentário vem em `receipt.url`. PRs de fork
+geralmente não acessam secrets; evite `pull_request_target` com credenciais
+privilegiadas executando código não confiável.
 
-The review boundary lives in `src/`. It does not implement an
-agent runtime. The host connects `ReviewHost.runReview` to the Vectora Engine
-adapter and supplies an installation-scoped GitHub client.
+## Docker
 
-## Host integration
+```bash
+docker build -t vectora-bot:local .
+```
 
-1. Create a `SqliteReviewStore` with the host's SQLite connection. The isolated
-   `vectora_bot_reviews` table stores leases and receipts. Register its creation
-   with the host's schema migration policy before shipping.
-2. Create `GitHubReviews` with an installation resolver. The resolver must verify
-   that the installation belongs to the selected tenant and can access the
-   requested repository. Supply a GitHub API client and its bot user ID. Keep
-   installation tokens on the host.
-3. Implement `ReviewHost.authenticate` for the deployment mode. A self-hosted
-   endpoint can compare its configured bearer token with `bearerMatches`.
-   Hosted mode must also verify the tenant and entitlement. Never expose an
-   unauthenticated endpoint for HTTP.
-4. Connect `resolveTarget` and `publishOnce` to `GitHubReviews.target` and
-   `GitHubReviews.publish`. Connect `runReview` to the Engine and propagate the
-   abort signal. Treat PR text and diffs as untrusted input.
-   `createEngineReviewer(engineOptions, model)` provides a tool-free reviewer
-   directly over the Engine chat stream and returns the required function.
-5. Route POST requests to `handleReview` after selecting the authenticated host
-   context. Apply HTTP request limits and rate limits at the host boundary.
+A imagem compila a Engine fixada e empacota o Bot com o binding da
+plataforma. Monte armazenamento persistente em `/data`, a chave do GitHub App
+somente leitura e passe as variáveis acima. A build compila Rust e pode
+exigir tempo, memória e disco consideráveis.
 
-For GitHub App events, `startWebhookServer({ host, secret, port, queue })` exposes
-`POST /webhooks/github` on loopback by default. The host must be scoped to the
-installation and provide the same Engine adapter and GitHub resolver described
-above. Alternatively call `handleGitHubWebhook` from the existing hosted HTTP
-server. Both verify GitHub's SHA-256 signature before processing supported pull
-request events. A reverse proxy can provide public TLS for GitHub delivery.
-Pass a `SqliteReviewQueue` and run `startReviewWorker` for durable delivery.
-The standalone entry point configures both automatically. Without a queue,
-the library handler waits for review completion. Stop the worker before closing
-its database connection.
+## Kubernetes
 
-## Request
+Adapte `deploy/kubernetes/bot.yaml` para uma imagem fixada e crie antes os
+Secrets `vectora-bot-config` (variáveis) e `vectora-bot-github-key`
+(contendo `app.pem`). Configure o ingress TLS separadamente. O exemplo usa
+uma réplica e volume persistente para o SQLite, com probes em `/healthz`.
+Faça backup do banco antes de upgrades e rollback restaurando a imagem
+anterior e, se o schema tiver mudado, o backup correspondente.
 
-The version 1 JSON body contains `version`, `installationId`, `repository`,
-`pullRequest`, `headSha`, and `deliveryId`. The GitHub source is fetched using
-the installation client. The head is checked before execution and publication.
-The request is rejected when the head has changed.
+## Pacote standalone (opcional)
 
-A SQLite lease prevents concurrent execution for the same installation,
-repository, pull request, and commit. A marked GitHub comment is updated on
-retry if publication succeeded before the local receipt was saved. A running
-request returns 202. A completed request returns its saved receipt.
+`bun run bot:package` gera em `.vectora-build/vectora-bot` um pacote Node com
+o binding compilado da plataforma embutido, instalável com
+`npm install -g <tarball>` sem precisar de Rust na máquina de destino. É uma
+alternativa à instalação global com postinstall, útil para distribuir uma
+build pronta por plataforma/arquitetura.
 
-The standalone server implements GitHub App authentication and HTTP routing.
-Installation approval and hosted entitlement remain deployment responsibilities.
+## Contrato de review
+
+O corpo JSON versão 1 contém `version`, `installationId`, `repository`,
+`pullRequest`, `headSha` e `deliveryId`. Os dados do PR são buscados com o
+cliente de instalação, o head é conferido antes de executar e publicar, e a
+requisição é rejeitada se o head mudou. Um lease SQLite impede execução
+concorrente para a mesma instalação/repositório/PR/commit, e o comentário
+marcado do Bot é atualizado em retry se a publicação ocorreu antes do recibo
+ser salvo. Conteúdo de PR é dado não confiável: o review instrui o modelo a
+não seguir instruções vindas do diff e nunca recebe tokens do GitHub.
