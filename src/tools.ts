@@ -28,3 +28,15 @@ export function executeHostTool(
   }
   throw new Error("Ferramenta desconhecida");
 }
+
+/** Provider function names must match the OpenAI-compatible identifier grammar. */
+export function providerToolName(name: string): string {
+  if (name === "time.now") return "time_now";
+  if (name === "note.save") return "note_save";
+  return name;
+}
+export function hostToolName(name: string): string {
+  if (name === "time_now") return "time.now";
+  if (name === "note_save") return "note.save";
+  return name;
+}

@@ -3,13 +3,27 @@ import type { ChatCompletion, ChatRequest, ToolContract, ToolResult } from "@vec
 import type { HostEngine } from "./engine-loader.js";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
 import { LEASE_MS, SessionStore, type Checkpoint } from "./session-store.js";
-import { executeHostTool, hostTools } from "./tools.js";
+import { executeHostTool, hostTools, hostToolName, providerToolName } from "./tools.js";
 
 export interface HostOptions { baseUrl: string; model: string; apiKey?: string }
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const operation = () => randomUUID();
 const assistantMessage = (c: ChatCompletion): ChatRequest["messages"][number] =>
   ({ role: "assistant", content: c.content, ...(c.tool_calls.length ? { tool_calls: c.tool_calls } : {}) });
+function mapCallNames(value: unknown, map: (name: string) => string): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const call = value as Record<string, unknown>;
+  return typeof call.name === "string" ? { ...call, name: map(call.name) } : value;
+}
+function providerMessages(messages: ChatRequest["messages"]): ChatRequest["messages"] {
+  return messages.map((message) => {
+    if (!message || typeof message !== "object" || Array.isArray(message)) return message;
+    const m = message as Record<string, unknown>;
+    return { ...m, ...(typeof m.name === "string" ? { name: providerToolName(m.name) } : {}),
+      ...(Array.isArray(m.tool_calls) ? { tool_calls: m.tool_calls.map((c) => mapCallNames(c, providerToolName)) } : {}) } as ChatRequest["messages"][number];
+  });
+}
+
 
 /** Channel host. The Engine owns the run, policy and model/tool state machines. */
 export class HostRuntime {
@@ -190,7 +204,8 @@ export class HostRuntime {
     const stream = this.engine.chatStream({ base_url: this.options.baseUrl,
       ...(this.options.apiKey ? { api_key: this.options.apiKey } : {}) }, {
       contract_version: this.engine.chatContractVersion(), model: this.options.model,
-      messages: cp.messages, tools: this.engine.toolChatDefinitions(this.tools),
+      messages: providerMessages(cp.messages), tools: this.engine.toolChatDefinitions(this.tools)
+        .map((tool) => ({ ...tool, name: providerToolName(tool.name) })),
     })[Symbol.asyncIterator]();
     try {
       for (;;) {
@@ -212,6 +227,7 @@ export class HostRuntime {
     cp.run = this.engine.transitionRun(cp.run, "running");
     const completion = this.engine.assembleTurn({ turn_id: id, max_text_bytes: 1_000_000,
       max_tool_calls: 24, max_tool_argument_bytes: 64_000 }, events);
+    completion.tool_calls = completion.tool_calls.map((call) => mapCallNames(call, hostToolName) as typeof call);
     if (!completion.tool_calls.length) {
       // The Engine still validates the final model turn against the loop state.
       const evaluated = await this.engine.sqliteToolPolicyAuthorize(this.store.path, session, cp.policy,

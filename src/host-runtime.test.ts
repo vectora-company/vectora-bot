@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ChatEvent } from "@vectora/engine";
+import type { ChatEvent, ChatRequest } from "@vectora/engine";
 import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
 import { loadEngine, type HostEngine } from "./engine-loader.js";
 import { HostRuntime } from "./host-runtime.js";
@@ -48,7 +48,9 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
   async function setup(responses: ChatEvent[][]) {
     const { binding } = await loadEngine();
     let index = 0;
-    const engine: HostEngine = { ...binding, async *chatStream() {
+    const requests: ChatRequest[] = [];
+    const engine: HostEngine = { ...binding, async *chatStream(_settings, request) {
+      requests.push(request);
       const events = responses[index++];
       if (!events) throw new Error("Provider scripted exhausted");
       yield* events;
@@ -59,7 +61,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
       async send(_who, text) { sent.push(text); },
       async requestApproval(_who, turnId, request) { approvals.push({ turnId, digest: request.binding_digest }); },
     };
-    return { engine, channel, sent, approvals };
+    return { engine, channel, sent, approvals, requests };
   }
   const done = (text: string): ChatEvent[] => [
     { contract_version: 1, type: "text_delta", text },
@@ -67,7 +69,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
   ];
   const note: ChatEvent[] = [
     { contract_version: 1, type: "tool_call_delta",
-      call: { index: 0, id: "call-1", name: "note.save", arguments_fragment: '{"text":"lembrete"}' } },
+      call: { index: 0, id: "call-1", name: "note_save", arguments_fragment: '{"text":"lembrete"}' } },
     { contract_version: 1, type: "completed", finish_reason: "tool_calls" },
   ];
   it("persiste aprovação, reinicia e executa uma única vez", async () => {
@@ -98,9 +100,9 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
   it("não executa nenhuma chamada enquanto o lote aguarda todas as aprovações", async () => {
     const f = fixture();
     const batch: ChatEvent[] = [
-      { contract_version: 1, type: "tool_call_delta", call: { index: 0, id: "read", name: "time.now", arguments_fragment: "{}" } },
-      { contract_version: 1, type: "tool_call_delta", call: { index: 1, id: "a", name: "note.save", arguments_fragment: '{"text":"A"}' } },
-      { contract_version: 1, type: "tool_call_delta", call: { index: 2, id: "b", name: "note.save", arguments_fragment: '{"text":"B"}' } },
+      { contract_version: 1, type: "tool_call_delta", call: { index: 0, id: "read", name: "time_now", arguments_fragment: "{}" } },
+      { contract_version: 1, type: "tool_call_delta", call: { index: 1, id: "a", name: "note_save", arguments_fragment: '{"text":"A"}' } },
+      { contract_version: 1, type: "tool_call_delta", call: { index: 2, id: "b", name: "note_save", arguments_fragment: '{"text":"B"}' } },
       { contract_version: 1, type: "completed", finish_reason: "tool_calls" },
     ];
     const t = await setup([batch, done("feito")]);
@@ -115,6 +117,10 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
       await runtime.approve({ ...who, turnId: second.turnId, bindingDigest: second.digest, approved: true });
       expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(2);
       expect(t.sent).toEqual(["feito"]);
+      expect(t.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["time_now", "note_save"]);
+      const history = JSON.stringify(t.requests[1]?.messages);
+      expect(history).toContain("note_save");
+      expect(history).toContain("time_now");
     } finally { f.close(); }
   });
   it("reconcilia um efeito interrompido sem repeti-lo", async () => {

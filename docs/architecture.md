@@ -163,3 +163,8 @@ de entrega do adapter.
 
 O adapter em memória serve como referência. Canais externos, migração do
 review, memória, compactação, MCP, skills e painel ficam em outras fases.
+
+Os nomes internos das ferramentas usam pontos. No protocolo OpenAI-compatible,
+o adapter do host apresenta `time_now` e `note_save`, respeitando a gramática
+de nomes de funções dos provedores. As chamadas voltam aos nomes internos antes
+da autorização pela Engine.
