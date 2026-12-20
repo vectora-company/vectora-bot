@@ -10,6 +10,6 @@
 
 - Use Vitest e fixtures próximas ao módulo. Mocke apenas fronteiras externas e mantenha o contrato observado.
 - Considere entrada malformada, autenticação/autorização, timeout, retry, concorrência, reinício e efeitos repetidos conforme o fluxo.
-- Typecheck inclui o app e o projeto raiz: `pnpm typecheck`. Use `pnpm test`; se retornar sucesso por `--passWithNoTests`, confirme que os arquivos esperados foram descobertos.
+- Typecheck do servidor: `bun run typecheck`. Use `bun run test`; se retornar sucesso por `--passWithNoTests`, confirme que os arquivos esperados foram descobertos.
 - Rode `scons lint`/`scons tests` para validar o workspace completo quando o escopo atravessar a integração com Engine.
 - Não declare cobertura total sem medi-la. Testes que não foram descobertos ou cuja integração não conectou não contam como validação.

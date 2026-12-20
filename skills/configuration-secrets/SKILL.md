@@ -15,4 +15,4 @@ Use ao alterar configuração, CLI `doctor`, setup, secret storage, Docker, Helm
 
 ## Verificação
 
-Inclua testes positivos e negativos de schema/migração, segredo ausente/redação e modo de execução. Rode `pnpm typecheck`, testes, e os checks de config do CLI.
+Inclua testes positivos e negativos de schema/migração, segredo ausente/redação e modo de execução. Rode `bun run typecheck`, testes, e os checks de config do CLI.
