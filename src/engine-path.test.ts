@@ -17,7 +17,8 @@ function fixture(): string {
   roots.push(root);
   writeFileSync(join(root, "engine.json"), JSON.stringify({
     repository: "https://example.invalid/engine.git",
-    revision: "abc123",
+    revision: "a".repeat(40),
+    chatContractVersion: 1,
     bindingPath: "bindings/typescript",
   }));
   return root;
@@ -29,7 +30,7 @@ function fakeBinding(root: string, built: boolean): string {
   if (built) {
     mkdirSync(join(binding, "dist"), { recursive: true });
     writeFileSync(join(binding, "dist", "index.js"), "export {};\n");
-    writeFileSync(join(binding, "native", "vectora_engine.node"), "");
+    writeFileSync(join(binding, "native", `vectora_engine.${process.platform}-${process.arch}-gnu.node`), "");
   }
   return binding;
 }
@@ -55,7 +56,7 @@ describe("Engine path resolution", () => {
     const sources = engineCandidates(
       { VECTORA_ENGINE_PATH: "/elsewhere/engine" }, root, "linux", "/home/op",
     ).map((candidate) => candidate.source);
-    expect(sources).toEqual(["override", "sibling", "prepared", "bundled"]);
+    expect(sources).toEqual(["override", "bundled", "prepared"]);
   });
 
   it("accepts the binding directory itself as override and reports built state", () => {
@@ -91,7 +92,7 @@ describe("postinstall plan", () => {
     const plan = planSetup({}, { packageRoot: root, platform: "linux", home: "/home/op" });
     expect(plan.target).toBe("/home/op/.local/share/vectora-bot/engine");
     expect(plan.bindingDir).toBe("/home/op/.local/share/vectora-bot/engine/bindings/typescript");
-    expect(plan.revision).toBe("abc123");
+    expect(plan.revision).toBe("a".repeat(40));
     expect(plan.skip).toBeNull();
   });
 

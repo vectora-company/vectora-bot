@@ -6,7 +6,7 @@ pelo binding TypeScript. Não há interface de agente genérico nem dashboard.
 
 ## Instalação global e a Engine
 
-Pré-requisitos: Node.js 24+, Git e Rust 1.95+ (rustup). A Engine ainda não
+Pré-requisitos: Node.js 24+ com npm, Git e Rust 1.95+ (rustup). A Engine ainda não
 foi publicada no Cargo/npm. Temporariamente, o Bot a consome via clone do
 GitHub:
 
@@ -51,9 +51,13 @@ vectora-bot setup-engine   # refaz o que o postinstall faz (ex.: após --ignore-
 | `VECTORA_ENGINE_SKIP_POSTINSTALL=1` | Pula a preparação da Engine na instalação |
 | `VECTORA_ENGINE_POSTINSTALL_DRY_RUN=1` | Mostra o plano do postinstall sem executar |
 
-Em runtime, a resolução é: `VECTORA_ENGINE_PATH`, checkout irmão `../engine`
-(desenvolvimento), Engine preparada pelo postinstall e, por último, um
-binding empacotado em `node_modules/@vectora/engine` (pacote standalone).
+Em runtime, a resolução é: `VECTORA_ENGINE_PATH`, binding empacotado
+em `node_modules/@vectora/engine`, checkout irmão `../engine` somente em
+desenvolvimento e Engine preparada pelo postinstall. A preparação registra a
+revisão real, origem e versão do contrato. O runtime rejeita uma preparação
+desatualizada ou um checkout alterado. O postinstall não modifica checkouts
+sujos ou com outra origem. Overrides de revisão e repositório devem ser
+mantidos também no ambiente de execução.
 Um checkout encontrado mas sem binding compilado gera erro explícito com a
 instrução de correção, em vez de cair silenciosamente para outro.
 
@@ -63,7 +67,7 @@ Quando a Engine sair no Cargo/npm, `@vectora/engine` entra como dependência
 normal de registry no `package.json`, o `postinstall`, o `engine.json` e a
 resolução por caminho são removidos, e o Bot passa a importar o pacote
 diretamente. Até lá, atualizar a Engine é mudar a revisão em `engine.json`
-(e o `ENGINE_REV` do Dockerfile) e reinstalar/rodar `setup-engine`.
+incluindo a versão do contrato de chat, e reinstalar/rodar `setup-engine`. O Docker lê o mesmo arquivo.
 
 ## Servidor standalone
 

@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { engineSetupHint, resolveEngine } from "../src/engine-path.js";
 
 // Minimal typing for the Bun build API used here; the script runs under Bun.
@@ -54,9 +55,10 @@ for (const file of ["package.json", "dist"]) {
 for (const file of ["index.js", "index.d.ts", ...binaries]) {
   await cp(join(native, file), join(bundled, "native", file));
 }
-await cp(join(engine.root, "LICENSE"), join(bundled, "LICENSE"));
-await mkdir(join(output, "scripts"), { recursive: true });
-await cp("scripts/postinstall.mjs", join(output, "scripts/postinstall.mjs"));
+const license = [join(engine.root, "LICENSE"), join(dirname(dirname(bindingDir)), "LICENSE")]
+  .find((path) => existsSync(path));
+if (!license) throw new Error("Engine license not found.");
+await cp(license, join(bundled, "LICENSE"));
 await cp("engine.json", join(output, "engine.json"));
 await writeFile(join(output, "package.json"), JSON.stringify({
   name: botPackage.name, version: botPackage.version, type: "module",

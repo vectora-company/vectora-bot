@@ -108,6 +108,7 @@ export async function main(
 ): Promise<number> {
   const [command, ...rest] = argv;
   try {
+    if (rest.length) throw new Error(`Unexpected arguments: ${rest.join(" ")}`);
     switch (command) {
       case undefined:
       case "serve": {
@@ -127,11 +128,11 @@ export async function main(
           repositories: config.repositories, installations: config.installations });
         if (config.VECTORA_BOT_MODE === "hosted") new ServicesIdentity(config.VECTORA_SERVICES_URL!);
         const engine = resolveEngine(env);
-        io.log(JSON.stringify({ valid: true, mode: config.VECTORA_BOT_MODE,
+        io.log(JSON.stringify({ valid: engine?.built === true, mode: config.VECTORA_BOT_MODE,
           repositories: config.repositories.length, installations: config.installations.length,
           engine: engine ? { source: engine.source, bindingDir: engine.bindingDir, built: engine.built } : null,
           networkVerified: false }));
-        return 0;
+        return engine?.built ? 0 : 1;
       }
       case "identity": {
         const identity = new ServicesIdentity(required(env, "VECTORA_SERVICES_URL"));
@@ -142,6 +143,7 @@ export async function main(
       case "engine": {
         const pin = readEnginePin();
         const engine = resolveEngine(env);
+        if (engine?.built) await loadEngine(env);
         io.log(JSON.stringify({
           pinned: pin,
           resolved: engine

@@ -1,1 +1,7 @@
-{"bindingPath":"bindings/typescript","comment":"Temporary pin while the Engine is not published to Cargo/npm. The Bot postinstall clones this revision and builds the TypeScript binding. Bump the revision here (and in the Dockerfile) when adopting a new Engine.","repository":"https://github.com/vectora-company/engine.git","revision":"1afd7c3dd6487d2d9bc5822fb54e8b24f051dc11"}
+{
+  "bindingPath": "bindings/typescript",
+  "comment": "Temporary Engine pin. Update this file when adopting a new Engine revision and chat contract.",
+  "repository": "https://github.com/vectora-company/engine.git",
+  "revision": "1afd7c3dd6487d2d9bc5822fb54e8b24f051dc11",
+  "chatContractVersion": 1
+}

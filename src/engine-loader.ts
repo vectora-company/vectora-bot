@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineSetupHint, resolveEngine, type ResolvedEngine } from "./engine-path.js";
+import { engineSetupHint, readEnginePin, resolveEngine, type ResolvedEngine } from "./engine-path.js";
 
 /**
  * The slice of the Engine TypeScript binding the Bot actually uses, declared
@@ -60,6 +60,10 @@ export async function loadEngine(
       `Engine binding at ${resolved.bindingDir} does not expose chatStream/chatContractVersion. ` +
         "Run `vectora-bot setup-engine` to rebuild the pinned Engine revision.",
     );
+  }
+  const expected = readEnginePin(root).chatContractVersion;
+  if (binding.chatContractVersion() !== expected) {
+    throw new Error("Engine chat contract does not match engine.json. Rebuild the pinned Engine.");
   }
   return { binding: binding as EngineBinding, resolved };
 }

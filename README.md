@@ -50,6 +50,10 @@ vectora-bot setup-engine   # clona/atualiza e compila a Engine fixada
 vectora-bot engine         # mostra onde a Engine foi resolvida
 ```
 
+A revisão e a versão do contrato são mantidas em `engine.json`. O instalador
+recusa checkouts alterados ou com origem diferente e o runtime verifica a
+preparação antes de usá-la. Pacotes standalone priorizam o binding incluído.
+
 Quando a Engine for publicada no Cargo/npm, `@vectora/engine` vira uma
 dependência normal de registry e o postinstall deixa de existir.
 

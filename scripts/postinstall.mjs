@@ -18,25 +18,17 @@
  * dependency and this script is removed.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { readEnginePin as readPin, preparedEngineDir, preparedManifest } from "./engine-config.mjs";
+export { userDataDir } from "./engine-config.mjs";
 import { fileURLToPath } from "node:url";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export function readEnginePin(root = packageRoot) {
-  const pin = JSON.parse(readFileSync(join(root, "engine.json"), "utf8"));
-  if (!pin.repository || !pin.revision || !pin.bindingPath) {
-    throw new Error("engine.json is missing repository, revision or bindingPath");
-  }
-  return pin;
-}
-
-export function userDataDir(env = process.env, platform = process.platform, home = homedir()) {
-  if (platform === "win32") return env.LOCALAPPDATA?.trim() || join(home, "AppData", "Local");
-  if (platform === "darwin") return join(home, "Library", "Application Support");
-  return env.XDG_DATA_HOME?.trim() || join(home, ".local", "share");
+  return readPin(root);
 }
 
 export function planSetup(env = process.env, options = {}) {
@@ -44,14 +36,13 @@ export function planSetup(env = process.env, options = {}) {
   const pin = readEnginePin(root);
   const platform = options.platform ?? process.platform;
   const home = options.home ?? homedir();
-  const target = env.VECTORA_ENGINE_HOME?.trim()
-    ? resolve(env.VECTORA_ENGINE_HOME.trim())
-    : join(userDataDir(env, platform, home), "vectora-bot", "engine");
+  const target = preparedEngineDir(env, platform, home);
   return {
     packageRoot: root,
     repository: env.VECTORA_ENGINE_REPO?.trim() || pin.repository,
     revision: env.VECTORA_ENGINE_REF?.trim() || pin.revision,
     bindingPath: pin.bindingPath,
+    chatContractVersion: pin.chatContractVersion,
     target,
     bindingDir: join(target, pin.bindingPath),
     // A source checkout has .git; developers use the sibling ../engine and
@@ -69,7 +60,7 @@ function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     stdio: options.capture ? "pipe" : "inherit",
     encoding: "utf8",
-    shell: process.platform === "win32",
+    shell: false,
     ...options.spawn,
   });
   if (result.error) throw new Error(`Failed to run ${command}: ${result.error.message}`);
@@ -88,8 +79,8 @@ function checkPrerequisites(plan) {
     rustc: "install the Rust toolchain via rustup (https://rustup.rs); the Engine requires Rust 1.95+",
     npm: "install Node.js 24+ (https://nodejs.org), which provides npm",
   };
-  for (const tool of ["git", "cargo", "rustc", "npm"]) {
-    const probe = spawnSync(tool, ["--version"], { stdio: "pipe", shell: process.platform === "win32" });
+  for (const tool of ["git", "cargo", "rustc", "node"]) {
+    const probe = spawnSync(tool, ["--version"], { stdio: "pipe", shell: false });
     if (probe.error || probe.status !== 0) missing.push(`  - ${tool}: ${hints[tool]}`);
   }
   if (missing.length) {
@@ -100,30 +91,33 @@ function checkPrerequisites(plan) {
         "at an Engine checkout you built yourself.",
     );
   }
-  const protoc = spawnSync("protoc", ["--version"], { stdio: "pipe", shell: process.platform === "win32" });
-  if (protoc.error || protoc.status !== 0) {
-    console.warn(
-      "Vectora Bot: protoc not found. The current Engine binding does not require it, " +
-        "but if the Rust build fails asking for protobuf-compiler, install it and re-run " +
-        "`vectora-bot setup-engine`.",
-    );
+  const rust = spawnSync("rustc", ["--version"], { encoding: "utf8" }).stdout ?? "";
+  const match = /rustc (\d+)\.(\d+)/.exec(rust);
+  if (!match || Number(match[1]) < 1 || (Number(match[1]) === 1 && Number(match[2]) < 95)) {
+    throw new Error("Vectora Bot requires Rust 1.95+; update it with rustup.");
   }
-  void plan;
+  if (Number(process.versions.node.split(".")[0]) < 24) throw new Error("Vectora Bot requires Node.js 24+.");
 }
 
-function prepareClone(plan) {
+function runNpm(args, cwd) {
+  // Invoke npm's JS entry directly on Windows to avoid cmd.exe quoting.
+  if (process.platform === "win32") {
+    const cli = join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+    if (!existsSync(cli)) throw new Error("Cannot locate npm-cli.js beside Node.js; reinstall Node.js with npm.");
+    return run(process.execPath, [cli, ...args], { spawn: { cwd } });
+  }
+  return run("npm", args, { spawn: { cwd } });
+}
+
+export function prepareClone(plan) {
   const git = (args, options) => run("git", args, options);
   if (existsSync(join(plan.target, ".git"))) {
     const dirty = git(["-C", plan.target, "status", "--porcelain"], { capture: true });
     const head = git(["-C", plan.target, "rev-parse", "HEAD"], { capture: true });
-    if (dirty && head !== plan.revision) {
-      throw new Error(
-        `Engine checkout at ${plan.target} has local changes and is not at the pinned ` +
-          `revision ${plan.revision}. Commit/stash them, move the directory away, or set ` +
-          "VECTORA_ENGINE_HOME to another location, then run `vectora-bot setup-engine`.",
-      );
-    }
-    if (head !== plan.revision) {
+    if (dirty) throw new Error("Engine checkout has local changes. Commit/stash them or use a different VECTORA_ENGINE_HOME.");
+    const origin = git(["-C", plan.target, "remote", "get-url", "origin"], { capture: true });
+    if (origin !== plan.repository) throw new Error("Existing Engine checkout has a different origin. Use a different VECTORA_ENGINE_HOME.");
+    if (head !== plan.revision || !/^[a-f0-9]{40}$/.test(plan.revision)) {
       console.log(`Vectora Bot: updating Engine checkout to ${plan.revision}`);
       git(["-C", plan.target, "fetch", "--depth", "1", "origin", plan.revision]);
       git(["-C", plan.target, "checkout", "--detach", "FETCH_HEAD"]);
@@ -149,11 +143,9 @@ function prepareClone(plan) {
 
 function buildBinding(plan) {
   console.log("Vectora Bot: installing Engine binding dependencies");
-  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], {
-    spawn: { cwd: plan.bindingDir },
-  });
+  runNpm(["install", "--ignore-scripts", "--no-audit", "--no-fund", "--package-lock=false"], plan.bindingDir);
   console.log("Vectora Bot: building the Engine native binding (Rust, release; this can take a while)");
-  run("npm", ["run", "build"], { spawn: { cwd: plan.bindingDir } });
+  runNpm(["run", "build"], plan.bindingDir);
   const check = run(
     process.execPath,
     [
@@ -161,14 +153,20 @@ function buildBinding(plan) {
       "-e",
       `const engine = await import(${JSON.stringify(join(plan.bindingDir, "dist", "index.js"))});` +
         "if (typeof engine.chatStream !== 'function') process.exit(1);" +
+        "if (engine.chatContractVersion() !== " + plan.chatContractVersion + ") process.exit(1);" +
         "console.log(engine.chatContractVersion());",
     ],
     { capture: true },
   );
   console.log(`Vectora Bot: Engine binding ready (chat contract ${check}) at ${plan.bindingDir}`);
+  const revision = run("git", ["-C", plan.target, "rev-parse", "HEAD"], { capture: true });
+  const dirty = run("git", ["-C", plan.target, "status", "--porcelain"], { capture: true });
+  if (dirty || (/^[a-f0-9]{40}$/.test(plan.revision) && revision !== plan.revision)) {
+    throw new Error("Engine checkout changed during build; refusing to mark it prepared.");
+  }
   writeFileSync(
-    join(dirname(plan.target), "engine-prepared.json"),
-    JSON.stringify({ revision: plan.revision, repository: plan.repository, preparedAt: new Date().toISOString() }, null, 2) + "\n",
+    preparedManifest(plan.target),
+    JSON.stringify({ revision, requested: plan.revision, repository: plan.repository, chatContractVersion: plan.chatContractVersion, preparedAt: new Date().toISOString() }, null, 2) + "\n",
   );
 }
 
@@ -184,6 +182,7 @@ export function setupEngine(env = process.env, options = {}) {
   }
   checkPrerequisites(plan);
   prepareClone(plan);
+  rmSync(preparedManifest(plan.target), { force: true });
   buildBinding(plan);
   return plan;
 }

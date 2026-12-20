@@ -29,7 +29,9 @@
   "files": [
     "dist",
     "scripts/postinstall.mjs",
+    "scripts/engine-config.mjs",
     "engine.json",
+    "docs/architecture.md",
     "docs/integration.md",
     "README.md",
     "LICENSE"
