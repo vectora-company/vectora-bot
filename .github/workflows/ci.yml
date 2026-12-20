@@ -13,22 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  desktop:
+  bot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
         with:
           path: vectora-bot
+      # Temporary until the Engine is published to Cargo/npm: the Bot pins the
+      # Engine revision in engine.json and consumes it via clone. Fall back to
+      # the same pin while engine.json has not landed on this branch yet.
+      - name: Resolve pinned Engine revision
+        id: engine
+        run: |
+          revision="1afd7c3dd6487d2d9bc5822fb54e8b24f051dc11"
+          if [ -f vectora-bot/engine.json ]; then
+            revision="$(jq -r .revision vectora-bot/engine.json)"
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: vectora-company/engine
-          # Keep CI and the native contract reproducible until the next Engine update.
-          ref: 820702027886aa7f0a3e5d395ba511c17ac54f24
+          ref: ${{ steps.engine.outputs.revision }}
           path: engine
       - uses: actions/setup-node@v4
         with:
@@ -42,29 +51,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
           protoc --version
-      - run: npm install -g pnpm@11.5.0
       - name: Build Engine binding
-        working-directory: engine
+        working-directory: engine/bindings/typescript
         run: |
-          pnpm --dir bindings/typescript install --frozen-lockfile
-          pnpm --dir bindings/typescript exec napi build --platform --esm --manifest-path native/Cargo.toml --output-dir native
-          pnpm --dir bindings/typescript exec tsc -p tsconfig.json
+          npm install --ignore-scripts --no-audit --no-fund
+          npm run build
       - name: Install Bot
         working-directory: vectora-bot
-        run: bun install --frozen-lockfile
-      - name: Typecheck
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check
+        working-directory: vectora-bot
+        run: bun run check
+      - name: Build and smoke-test the CLI
         working-directory: vectora-bot
         run: |
-          bun run typecheck:node
-          bun run typecheck:renderer
-      - name: Integration tests
-        working-directory: vectora-bot
-        run: bun run test:desktop -- src/backend/vectora-bot src/backend/agent/engine-agent-client.test.ts
-      - name: Build desktop
-        working-directory: vectora-bot
-        run: bun run build
+          bun run build
+          node dist/cli.js --version
+          node dist/cli.js engine
       - name: Package standalone server
         working-directory: vectora-bot
-        run: |
-          bun run bot:package
-          node --input-type=module -e "await import('./.openbot-build/vectora-bot/bin/vectora-bot.js')"
+        run: bun run bot:package
