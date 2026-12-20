@@ -1,12 +1,14 @@
 # Vectora Bot
 
-Produto simples de review de PR no GitHub: self-hosted, com o modelo do
-operador, consumindo a Vectora Engine pelo binding TypeScript. O diferencial
-contra reviewers hospedados (ex.: CodeRabbit) é liberdade: roda na infra do
-usuário e usa o modelo dele, sem assinatura com LLM opaco. Não é um agente
-genérico e não deve ganhar interface de chat, desktop, mobile ou marketing.
-Se uma mudança não serve ao review de PR, ela provavelmente não pertence a
-este repo.
+Agente self-hosted que roda nos canais do usuário (GitHub, WhatsApp, Slack,
+Discord e outros), com o modelo do operador, consumindo a Vectora Engine pelo
+binding TypeScript. Review de PR no GitHub é um dos usos, não o limite do
+produto. O diferencial é liberdade: roda na infra do usuário, usa o modelo
+dele e o comportamento é configurado por ele, sem assinatura com LLM opaco e
+sem depender de plataforma de terceiros. A fronteira é: agente sim, aplicativo
+não. Chat mora nos canais, nunca no painel de controle, que serve só para
+login, configuração da IA e dos canais e monitoramento de uso. Não deve
+ganhar desktop, mobile ou marketing. Veja `docs/architecture.md`.
 
 - A Engine Rust é a autoridade do runtime compartilhado. Ela ainda não foi
   publicada no Cargo/npm: o Bot a consome via clone GitHub da revisão fixada

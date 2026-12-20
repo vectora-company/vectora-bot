@@ -1,26 +1,33 @@
 # Vectora Bot
 
-Review de pull requests no GitHub, **self-hosted** e com **o modelo que você
-escolher**.
+Um agente **self-hosted**, com **o modelo que você escolher**, que roda nos
+canais onde você já está: GitHub, WhatsApp, Slack, Discord e outros.
 
-O Vectora Bot é um produto simples e focado: ele recebe eventos de PR via
-GitHub App (webhook) ou GitHub Action, enfileira as revisões de forma durável
-em SQLite e publica o review no PR. Não é um agente genérico, não tem
-interface de chat e não tenta fazer quinhentas coisas.
+O Vectora Bot não é um aplicativo. Ele é o host do agente: recebe eventos e
+mensagens nos canais, mantém sessões por canal, executa ferramentas com
+aprovação e responde onde a conversa aconteceu. Review de pull requests no
+GitHub é um dos usos — hoje o mais maduro —, não o limite do produto. O site
+do Bot é só um painel de controle para login, configuração da IA e dos canais
+e monitoramento de uso; não há chat nem agente rodando dentro do painel. A
+conversa mora nos canais, nunca no painel.
 
 O diferencial é liberdade:
 
 - **Self-hosted:** roda na sua infraestrutura, com suas credenciais. O tráfego
-  vai direto do GitHub para o seu endpoint; nenhum serviço da Vectora fica no
+  vai direto dos canais para o seu endpoint; nenhum serviço da Vectora fica no
   caminho de cada execução.
 - **Seu modelo:** você aponta para o endpoint OpenAI-compatível e o modelo que
   quiser, local ou hospedado. Sem assinatura pagando por uma LLM opaca que
   você nem sabe qual é.
+- **Seu comportamento:** persona, memória, ferramentas e aprovações são
+  configurados pelo operador, na instância dele.
 
 A lógica reutilizável de runtime de IA vive na
 [Vectora Engine](https://github.com/vectora-company/engine) (Rust), consumida
 pelo binding TypeScript `@vectora/engine`, feito para o Bot. O Bot é o host:
-integração com o GitHub, fila, publicação e configuração do operador.
+adapters de canal, sessões, execução de ferramentas, filas, publicação e
+configuração do operador. A arquitetura e as fases de recuperação da parte de
+bot estão em [docs/architecture.md](docs/architecture.md).
 
 ## Instalação
 
@@ -56,6 +63,13 @@ preparação antes de usá-la. Pacotes standalone priorizam o binding incluído.
 
 Quando a Engine for publicada no Cargo/npm, `@vectora/engine` vira uma
 dependência normal de registry e o postinstall deixa de existir.
+
+## Estado atual
+
+O servidor de review de PR no GitHub é a parte funcional hoje. Os demais
+canais e o runtime completo do host estão sendo recuperados em fases
+(runtime do host, GitHub completo, WhatsApp, Slack/Discord/Telegram e painel
+de controle), conforme [docs/architecture.md](docs/architecture.md).
 
 ## Uso
 

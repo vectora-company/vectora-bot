@@ -1,7 +1,7 @@
 {
   "name": "@vectora/bot",
   "version": "0.1.0",
-  "description": "Vectora Bot: self-hosted GitHub pull request review with your own model, powered by the Vectora Engine",
+  "description": "Vectora Bot: self-hosted agent in your channels (GitHub, WhatsApp, Slack, Discord) with your own model, powered by the Vectora Engine",
   "license": "AGPL-3.0-only",
   "author": "Bruno Soares <kaffyn.tech@gmail.com>",
   "repository": {
@@ -13,9 +13,13 @@
     "url": "https://github.com/vectora-company/vectora-bot/issues"
   },
   "keywords": [
+    "agent",
     "github",
     "pull-request",
     "code-review",
+    "whatsapp",
+    "slack",
+    "discord",
     "self-hosted",
     "llm",
     "vectora"
