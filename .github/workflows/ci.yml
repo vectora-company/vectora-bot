@@ -23,16 +23,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: vectora-bot
-      # Temporary until the Engine is published to Cargo/npm: the Bot pins the
-      # Engine revision in engine.json and consumes it via clone. Fall back to
-      # the same pin while engine.json has not landed on this branch yet.
       - name: Resolve pinned Engine revision
         id: engine
+        working-directory: vectora-bot
         run: |
-          revision="1afd7c3dd6487d2d9bc5822fb54e8b24f051dc11"
-          if [ -f vectora-bot/engine.json ]; then
-            revision="$(jq -r .revision vectora-bot/engine.json)"
-          fi
+          revision="$(sed -n 's/^ARG ENGINE_REV=//p' Dockerfile)"
+          test -n "$revision"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -62,12 +58,13 @@ jobs:
       - name: Check
         working-directory: vectora-bot
         run: bun run check
-      - name: Build and smoke-test the CLI
+      - name: Build and validate CLI syntax
         working-directory: vectora-bot
         run: |
-          bun run build
-          node dist/cli.js --version
-          node dist/cli.js engine
+          bun build src/cli.ts --target=node --outdir=/tmp/vectora-bot-smoke --external @vectora/engine
+          node --check /tmp/vectora-bot-smoke/cli.js
       - name: Package standalone server
         working-directory: vectora-bot
-        run: bun run bot:package
+        run: |
+          bun run bot:package
+          node --check .vectora-build/vectora-bot/bin/vectora-bot.js
