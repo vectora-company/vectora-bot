@@ -15,7 +15,7 @@ export interface EngineReviewerOptions {
 
 /**
  * Run a tool-free review directly through the Engine chat stream.
- * The operator picks the endpoint and model; no agent session is involved.
+ * The operator picks the endpoint and model for this GitHub review workflow.
  */
 export function createEngineReviewer(
   options: EngineReviewerOptions,

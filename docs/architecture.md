@@ -127,13 +127,15 @@ recuperada em fases, adaptada para usar a Engine como backend:
    relay hospedado.
 6. **Painel de controle** — login, configuração e monitoramento, sem chat.
 
-### Decisão pendente: licença do OpenBot
+### Licença e proveniência do OpenBot
 
-O OpenBot é PolyForm Noncommercial e o bootstrap registrava incorporação
-com autorização comercial. Antes de restaurar código dele, é preciso
-confirmar que essa autorização cobre o uso comercial do Bot e, nesse caso,
-restaurar o NOTICE correspondente. Enquanto isso não estiver confirmado,
-as fases acima recuperam os conceitos e a arquitetura, reimplementando o
-código sobre a Engine, sem copiar trechos do OpenBot. A licença atual deste
-repositório (AGPL-3.0-only) vale para o código próprio do Bot e deve ser
-revista se código de terceiros voltar.
+O proprietário informou possuir licença comercial do OpenBot. Antes de
+incorporar código, conferir os termos aplicáveis, inventariar os arquivos
+derivados e preservar os avisos exigidos. A tarefa de proveniência está em
+#20. O histórico Git preserva a importação anterior. A licença AGPL-3.0-only
+deste repositório se aplica ao código próprio do Bot.
+
+As fases estão rastreadas em #15 (runtime do host), #16 (GitHub),
+#17 (WhatsApp), #18 (Slack, Discord e Telegram) e #19 (painel).
+A distribuição e a operação dos dois modos são acompanhadas em #21.
+A issue #2 reúne os critérios gerais.
