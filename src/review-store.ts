@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { ReviewClaim, ReviewReceipt, ReviewStore } from "./review";
+import type { ReviewClaim, ReviewReceipt, ReviewStore } from "./review.js";
 
 /** The host supplies its database connection. Tables belong to the Bot alone. */
 export class SqliteReviewStore implements ReviewStore {

@@ -1,0 +1,10 @@
+/**
+ * Typecheck-only contract assertion: the real @vectora/engine binding (from
+ * the sibling Engine checkout, see tsconfig paths) must stay assignable to
+ * the structural slice the Bot uses. Excluded from the build.
+ */
+import { chatContractVersion, chatStream } from "@vectora/engine";
+import type { EngineBinding } from "./engine-loader.js";
+
+const binding: EngineBinding = { chatContractVersion, chatStream };
+void binding;

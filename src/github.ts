@@ -1,6 +1,6 @@
 // GitHub operations use an installation-scoped client supplied by the host.
 import { z } from "zod";
-import type { ReviewInput, ReviewResult, ReviewTarget } from "./review";
+import type { ReviewInput, ReviewResult, ReviewTarget } from "./review.js";
 
 export interface InstallationClient {
   /** Only GitHub API paths supplied by this module are passed here. */

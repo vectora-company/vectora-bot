@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ServicesIdentity } from "./services-identity";
+import { ServicesIdentity } from "./services-identity.js";
 
 describe("Services identity", () => {
   it("allows free identity while requiring an active paid plan for hosted", async () => {

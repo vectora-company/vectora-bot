@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GitHubReviews } from "./github";
-import { bearerMatches, handleReview, reviewKey, type ReviewHost, type ReviewInput } from "./review";
-import { SqliteReviewStore } from "./review-store";
+import { GitHubReviews } from "./github.js";
+import { bearerMatches, handleReview, reviewKey, type ReviewHost, type ReviewInput } from "./review.js";
+import { SqliteReviewStore } from "./review-store.js";
 
 const input: ReviewInput = {
   version: 1,

@@ -1,5 +1,5 @@
-import { chatContractVersion, chatStream } from "@vectora/engine";
-import type { ReviewResult, ReviewTarget } from "./review";
+import type { EngineBinding } from "./engine-loader.js";
+import type { ReviewResult, ReviewTarget } from "./review.js";
 
 const MAX_REVIEW_CHARACTERS = 60_000;
 
@@ -17,14 +17,18 @@ export interface EngineReviewerOptions {
  * Run a tool-free review directly through the Engine chat stream.
  * The operator picks the endpoint and model; no agent session is involved.
  */
-export function createEngineReviewer(options: EngineReviewerOptions, model: string) {
+export function createEngineReviewer(
+  options: EngineReviewerOptions,
+  model: string,
+  engine: EngineBinding,
+) {
   if (!options.models.includes(model)) throw new Error("Review model is not configured");
   return async (target: ReviewTarget, signal: AbortSignal): Promise<ReviewResult> => {
     if (signal.aborted) throw new Error("Review aborted");
-    const stream = chatStream(
+    const stream = engine.chatStream(
       { base_url: options.baseUrl, ...(options.apiKey ? { api_key: options.apiKey } : {}) },
       {
-        contract_version: chatContractVersion(),
+        contract_version: engine.chatContractVersion(),
         model,
         messages: [
           { role: "system", content: REVIEW_INSTRUCTIONS },
