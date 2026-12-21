@@ -102,14 +102,14 @@ npm --prefix ../engine/bindings/typescript install --ignore-scripts
 npm --prefix ../engine/bindings/typescript run build
 
 bun install --ignore-scripts
-bun run check   # typecheck (contra os tipos-fonte da Engine) + testes
+bun run check   # typecheck contra a Engine e testes
 bun run dev     # servidor a partir do código-fonte
 ```
 
 ## Estrutura
 
 - `src/cli.ts` — comandos: `serve`, `config-check`, `identity`, `engine`,
-  `setup-engine`, `--help`, `--version`.
+  `setup-engine`, `chat`, `--help`, `--version`.
 - `src/webhook.ts` — rotas HTTP: `POST /webhooks/github`, `POST /v1/reviews`,
   `GET /v1/reviews/{key}`, `GET /healthz`.
 - `src/review-queue.ts` e `src/review-store.ts` — fila durável e leases em SQLite.
@@ -128,3 +128,27 @@ acessar ou publicar reviews. O padrão é self-hosted, sem conta no Services.
 ## Licença
 
 AGPL-3.0-only. Veja [LICENSE](LICENSE).
+
+
+## Chat local e operação
+
+Configure `VECTORA_ENGINE_BASE_URL`, `VECTORA_ENGINE_MODEL` e, quando necessário,
+`VECTORA_ENGINE_API_KEY`. Execute `vectora-bot chat`. O chat local usa o usuário
+do sistema como aprovador. Hosts de canais devem configurar `approvalUsers`
+explicitamente para permitir efeitos. O padrão nega aprovação.
+
+O runtime persiste mensagens pendentes e respostas em SQLite. Adaptadores devem
+usar o identificador de entrega fornecido a `send` para deduplicar reenvios.
+A entrega é pelo menos uma vez. A prévia de texto é opcional e a resposta final
+sempre passa pela outbox. O histórico guarda até 100 mensagens e 1 MB, removendo
+turnos completos. O limite padrão é de 30 mensagens por minuto por sessão.
+A persona pode ser definida em `HostOptions.persona`.
+
+## Revisão da Engine
+
+O SHA em `engine.json` fixa o código executado. A referência temporária indicada
+em `pinPolicy` mantém o objeto disponível durante a revisão do contrato. Bruno
+Soares é responsável por substituí-lo quando a Engine estiver na main e os testes
+de conformidade dos bindings e do runtime passarem. Para rollback, reinstale a
+revisão anterior do Bot com o pin correspondente. O contrato de chat permanece
+na versão 1 enquanto a versão inicial está em desenvolvimento.

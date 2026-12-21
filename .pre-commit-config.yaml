@@ -1,9 +1,18 @@
 repos:
   - repo: local
     hooks:
-      - id: bot-check
-        name: Typecheck e testes do Bot
-        entry: bun run check
+      - id: bot-lint
+        name: Sintaxe dos scripts do Bot
+        entry: npm run lint
         language: system
         pass_filenames: false
-        always_run: true
+      - id: bot-typecheck
+        name: Tipagem do Bot
+        entry: npm run typecheck
+        language: system
+        pass_filenames: false
+      - id: bot-tests
+        name: Testes do Bot
+        entry: npm run test
+        language: system
+        pass_filenames: false

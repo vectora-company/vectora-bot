@@ -45,8 +45,7 @@
   },
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepare": "npm run build",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-engine-contract.mjs",
     "postinstall": "node scripts/postinstall.mjs",
     "start": "node dist/cli.js",
     "dev": "bun src/cli.ts",
@@ -54,7 +53,9 @@
     "bot:package": "bun scripts/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "bun run typecheck && bun run test"
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "prepack": "npm run build",
+    "lint": "node scripts/lint.mjs"
   },
   "dependencies": {
     "zod": "4.6.7"

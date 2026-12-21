@@ -1,4 +1,4 @@
-import type { ApprovalRequest } from "@vectora/engine";
+import type { ApprovalRequest } from "./engine-contract.js";
 import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
 
 /** Reference adapter for embedding and testing. Identity must be authenticated by the caller. */

@@ -1,11 +1,11 @@
-import type { ToolResult } from "@vectora/engine";
+import type { ToolResult } from "./engine-contract.js";
 import { randomUUID } from "node:crypto";
 import { userInfo } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { resolve } from "node:path";
 import { z } from "zod";
 import type { ChannelAdapter, ChannelApproval, ChannelIdentity } from "./channel.js";
-import { loadEngine } from "./engine-loader.js";
+import { loadHostEngine } from "./engine-loader.js";
 import { HostRuntime, type HostOptions } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 
@@ -26,7 +26,7 @@ export async function runCliChat(env: NodeJS.ProcessEnv): Promise<void> {
   const config = parsed.data;
   const options: HostOptions = { operator: "local", baseUrl: config.VECTORA_ENGINE_BASE_URL, model: config.VECTORA_ENGINE_MODEL,
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}) };
-  const { binding } = await loadEngine(env);
+  const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
   const identity: ChannelIdentity = { channel: "cli", operator: "local", user: userInfo().username,
@@ -40,6 +40,7 @@ export async function runCliChat(env: NodeJS.ProcessEnv): Promise<void> {
           details: { tool: request.tool_name, arguments: details } });
     },
   };
+  options.approvalUsers = [identity.user];
   const runtime = new HostRuntime(binding, store, channel, options);
   async function resolveApprovals() {
     while (approvals.length) {
