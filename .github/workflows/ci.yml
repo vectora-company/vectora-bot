@@ -40,6 +40,11 @@ jobs:
         with:
           bun-version: 1.4.5
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install Protocol Buffers compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+          protoc --version
       - name: Build Engine binding
         working-directory: engine/bindings/typescript
         run: |
