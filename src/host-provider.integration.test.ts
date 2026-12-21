@@ -17,7 +17,7 @@ it.runIf(process.env.VECTORA_TEST_PROVIDER === "1")("chat real pelo binding da E
   try {
     const { binding } = await loadEngine();
     const channel = new MemoryChannel();
-    const runtime = new HostRuntime(binding, store, channel, { baseUrl, model,
+    const runtime = new HostRuntime(binding, store, channel, { operator: "test", baseUrl, model,
       ...(process.env.VECTORA_ENGINE_API_KEY ? { apiKey: process.env.VECTORA_ENGINE_API_KEY } : {}) });
     await runtime.receive({ operator: "test", channel: "memory", user: "test", thread: "integration",
       id: "hello", text: "Responda apenas com Olá. Não use ferramentas." });

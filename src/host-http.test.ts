@@ -35,7 +35,7 @@ it.runIf(process.env.VECTORA_TEST_ENGINE === "1")("recebe SSE OpenAI-compatible 
     const { binding } = await loadEngine();
     const channel = new MemoryChannel();
     const runtime = new HostRuntime(binding, store, channel,
-      { baseUrl: `http://127.0.0.1:${address.port}/v1`, model: "test" });
+      { operator: "test", baseUrl: `http://127.0.0.1:${address.port}/v1`, model: "test" });
     await runtime.receive({ operator: "test", channel: "memory", user: "u", thread: "t", id: "1", text: "oi" });
     expect(received.model).toBe("test");
     expect(received.tools).toHaveLength(2);

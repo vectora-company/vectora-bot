@@ -5,7 +5,7 @@ import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIden
 import { LEASE_MS, SessionStore, type Checkpoint } from "./session-store.js";
 import { executeHostTool, hostTools, hostToolName, providerToolName } from "./tools.js";
 
-export interface HostOptions { baseUrl: string; model: string; apiKey?: string }
+export interface HostOptions { operator: string; baseUrl: string; model: string; apiKey?: string }
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const operation = () => randomUUID();
 const assistantMessage = (c: ChatCompletion): ChatRequest["messages"][number] =>
@@ -32,7 +32,12 @@ export class HostRuntime {
     private readonly channel: ChannelAdapter, private readonly options: HostOptions) {
     this.tools = hostTools(engine.toolContractVersion());
   }
+  private assertOperator(identity: ChannelIdentity) {
+    if (!this.options.operator.trim() || identity.operator !== this.options.operator)
+      throw new Error("Operador não autorizado para este runtime");
+  }
   async receive(message: ChannelMessage, signal?: AbortSignal): Promise<void> {
+    this.assertOperator(message);
     const claim = this.store.claimMessage(message);
     if (!claim.lease) return;
     const { session, lease, turn, history } = claim;
@@ -59,6 +64,7 @@ export class HostRuntime {
   }
 
   async resume(identity: ChannelIdentity): Promise<void> {
+    this.assertOperator(identity);
     const session = sessionKey(identity);
     const interrupted = this.store.recover(identity);
     if (interrupted.length) throw new Error("Há turnos interrompidos para reconciliação manual: " +
@@ -77,6 +83,7 @@ export class HostRuntime {
 
   /** Cancel an interrupted turn only after the operator has confirmed every uncertain effect. */
   async reconcileAndCancel(identity: ChannelIdentity, id: string, outcomes: ToolResult[]): Promise<void> {
+    this.assertOperator(identity);
     const session = sessionKey(identity);
     const { lease, turn } = this.store.claimRecovery(session, id);
     try {
@@ -100,6 +107,7 @@ export class HostRuntime {
   }
 
   async approve(answer: ChannelApproval, signal?: AbortSignal): Promise<void> {
+    this.assertOperator(answer);
     const session = sessionKey(answer);
     const { lease, turn } = this.store.claimApproval(session, answer.turnId);
     await this.withLease(session, lease, turn.id, async () => {

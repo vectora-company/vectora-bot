@@ -24,7 +24,7 @@ export async function runCliChat(env: NodeJS.ProcessEnv): Promise<void> {
   if (!parsed.success) throw new Error("Configuração de chat inválida: " +
     parsed.error.issues.map((i) => i.path.join(".")).join(", "));
   const config = parsed.data;
-  const options: HostOptions = { baseUrl: config.VECTORA_ENGINE_BASE_URL, model: config.VECTORA_ENGINE_MODEL,
+  const options: HostOptions = { operator: "local", baseUrl: config.VECTORA_ENGINE_BASE_URL, model: config.VECTORA_ENGINE_MODEL,
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}) };
   const { binding } = await loadEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
