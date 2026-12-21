@@ -1,0 +1,39 @@
+Vectora Bot
+Copyright Bruno Soares
+
+This product includes software adapted from OpenBot.
+OpenBot
+Copyright 2026 Synthetify Labs spółka z ograniczoną odpowiedzialnością
+
+This product includes software developed by Synthetify Labs spółka z
+ograniczoną odpowiedzialnością.
+
+For a commercial license, contact licenses@openbot.run.
+
+O proprietário informou possuir autorização comercial do OpenBot,
+registrada na documentação de arquitetura deste repositório. Os arquivos
+adaptados abaixo preservam esta atribuição; a verificação dos termos e o
+inventário de proveniência são acompanhados na issue #20. A licença
+AGPL-3.0-only deste repositório (LICENSE) se aplica ao código próprio do
+Vectora Bot.
+
+Arquivos adaptados do OpenBot nesta entrega (origem no bootstrap):
+
+- src/telegram-updates.ts — de
+  src/backend/messaging/telegram/telegram-updates.ts (parser, threadKey,
+  placement, prefixos de callback, menção/reply/DM), reduzido ao contrato
+  do host.
+- src/telegram-render.ts — de
+  src/backend/messaging/telegram/telegram-render.ts (Markdown para HTML)
+  e src/backend/messaging/messaging-chunks.ts (chunking, antes acessado
+  via slackChunks).
+- src/telegram-channel.ts — subconjunto de
+  src/backend/messaging/telegram/telegram-driver.ts (post/edit/remove/
+  react, teclado de aprovação, retry em 429) e conceito de deduplicação
+  por update_id de src/backend/messaging/telegram/telegram-transport.ts,
+  reescritos sobre o ChannelAdapter do host.
+- src/telegram-api.ts — cliente novo sobre fetch nativo; apenas o
+  comportamento de retry em 429 segue o driver acima.
+
+Não foram incorporados chats, connect, orchestrator, messaging-*,
+signal-protocol, remote, api ou apps do bootstrap.

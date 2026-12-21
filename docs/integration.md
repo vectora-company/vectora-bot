@@ -200,6 +200,55 @@ marcado do Bot é atualizado em retry se a publicação ocorreu antes do recibo
 ser salvo. Conteúdo de PR é dado não confiável: o review instrui o modelo a
 não seguir instruções vindas do diff e nunca recebe tokens do GitHub.
 
+## Canal Telegram
+
+Primeiro canal de conversa, por long polling direto na Bot API: sem relay,
+sem webhook público e sem dependência nova. Crie o bot no BotFather, guarde
+o token como segredo da instância e descubra os IDs numéricos dos usuários
+autorizados (por exemplo com um bot de `getUpdates` ou `@userinfobot`).
+
+| Variável | Valor |
+| --- | --- |
+| `VECTORA_TELEGRAM_BOT_TOKEN` | Token do BotFather (`<bot_id>:<segredo>`) |
+| `VECTORA_TELEGRAM_ALLOWED_USERS` | IDs numéricos autorizados a conversar e aprovar, separados por vírgulas |
+| `VECTORA_TELEGRAM_ALLOWED_CHATS` | Opcional: IDs de chat autorizados (grupos são negativos) |
+| `VECTORA_BOT_OPERATOR` | Operador da instância (padrão `local`) |
+| `VECTORA_ENGINE_BASE_URL` / `VECTORA_ENGINE_MODEL` / `VECTORA_ENGINE_API_KEY` | Modelo do operador, como no chat local |
+| `VECTORA_BOT_DB_PATH` | SQLite do operador (padrão `./data/vectora-bot.sqlite`) |
+
+```bash
+vectora-bot telegram
+```
+
+Comportamento:
+
+- Só usuários da allowlist (e chats da allowlist, quando definida) chegam
+  ao host; o restante é ignorado em silêncio. Em grupo, o Bot só responde
+  com menção ou reply a uma mensagem dele — o privacy mode padrão do
+  BotFather pode ficar ligado. DM sempre entra.
+- Sessão por operador/canal/usuário/thread: DM é uma thread, tópico de
+  fórum é outra e, em grupo sem tópicos, cada conversa aberta por menção
+  segue pelos replies.
+- Ferramenta com efeito pede aprovação com botões **Aprovar/Recusar** na
+  mesma conversa. O botão carrega um token curto expirável (5 minutos) e
+  de uso único, válido só para quem pediu; o vínculo fica no SQLite.
+- Offset de polling, deduplicação por `update_id`, tokens de aprovação e
+  entregas por `deliveryId` persistem no SQLite: reiniciar não reexecuta
+  turno nem duplica resposta já entregue. Na subida, entregas pendentes e
+  aprovações abertas das sessões conhecidas são retomadas; turno
+  interrompido fica em recuperação manual e é reportado no log.
+- Respostas longas são divididas respeitando o teto de 4096 do Telegram,
+  com Markdown convertido para o HTML do canal e fallback para texto puro.
+- Fora desta versão: preview em streaming, mídia/arquivos e comandos além
+  de ignorar `/start`. Rode uma instância por token: um segundo poller ou
+  um webhook ativo faz a Bot API responder 409 e o comando encerra.
+
+Smoke manual (fora do CI, exige token real): subir `vectora-bot telegram`,
+mandar DM e conferir a resposta; mencionar num grupo autorizado e seguir
+por reply; pedir uma ação com efeito e aprovar/recusar pelo botão,
+incluindo clicar de novo e com outro usuário; reiniciar o processo com
+resposta pendente e conferir que nada duplica.
+
 ## Chat local e testes do runtime
 
 Configure `VECTORA_ENGINE_BASE_URL`, `VECTORA_ENGINE_MODEL` e, se necessário,

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { runCliChat } from "./cli-chat.js";
+import { runCliTelegram } from "./cli-telegram.js";
 import { createEngineReviewer } from "./engine-review.js";
 import { loadEngine } from "./engine-loader.js";
 import { engineSetupHint, packageRoot, readEnginePin, resolveEngine } from "./engine-path.js";
@@ -83,6 +84,7 @@ export const USAGE = `Vectora Bot ${VERSION} — self-hosted agent in your chann
 Usage:
   vectora-bot [serve]       Start the webhook/review server (default)
   vectora-bot chat           Chat local com sessões e aprovações
+  vectora-bot telegram       Canal Telegram (long polling, allowlist)
   vectora-bot config-check  Validate configuration without network access
   vectora-bot identity      Validate a Vectora token against Services
   vectora-bot engine        Show the resolved Engine checkout and binding status
@@ -125,6 +127,9 @@ export async function main(
       }
       case "chat":
         await runCliChat(env);
+        return 0;
+      case "telegram":
+        await runCliTelegram(env);
         return 0;
       case "config-check": {
         const config = readBotConfig(env);
