@@ -2,7 +2,7 @@
   "bindingPath": "bindings/typescript",
   "comment": "Temporary host contract pin. Keep the reference until a validated Engine main revision replaces it.",
   "repository": "https://github.com/vectora-company/engine.git",
-  "revision": "acadb1e5b94b45a1e39308a28abca749ac8b4bc2",
+  "revision": "f63c65ee24cc6c4b04f433e2292a94a8cc640b28",
   "chatContractVersion": 1,
   "pinPolicy": {
     "owner": "Bruno Soares",
