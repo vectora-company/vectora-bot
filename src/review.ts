@@ -10,22 +10,60 @@ const inputSchema = z.object({
   pullRequest: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   headSha: z.string().regex(/^[a-f0-9]{40}$/),
   deliveryId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  trigger: z.enum(["pull_request", "review_requested", "checks_failed", "mention", "action"]).default("pull_request"),
+  idempotencyScope: z.string().regex(/^[a-zA-Z0-9_.:@/\[\]-]{1,160}$/).optional(),
 }).strict();
 
 export function parseReviewInput(value: unknown): ReviewInput {
   return inputSchema.parse(value);
 }
 
-export type ReviewInput = z.infer<typeof inputSchema>;
+export type ReviewInput = Omit<z.infer<typeof inputSchema>, "trigger"> & { trigger?: z.infer<typeof inputSchema>["trigger"] };
+export interface ReviewFileContext {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  patch?: string;
+  content?: string;
+}
+export interface ReviewCheckContext {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  detailsUrl?: string;
+}
 export type ReviewTarget = {
   repository: string;
   pullRequest: number;
   headSha: string;
   // The host supplies trusted GitHub metadata and keeps credentials private.
   title: string;
+  body?: string;
+  baseRef?: string;
+  headRef?: string;
+  author?: string;
   diff: string;
+  files?: ReviewFileContext[];
+  checks?: ReviewCheckContext[];
+  relatedTests?: string[];
+  trigger?: ReviewInput["trigger"];
+  language?: string;
+  rules?: string;
 };
-export type ReviewResult = { summary: string };
+export interface ReviewFinding {
+  path: string;
+  line: number;
+  side?: "LEFT" | "RIGHT";
+  severity: "critical" | "high" | "medium" | "low";
+  title: string;
+  body: string;
+}
+export type ReviewResult = {
+  summary: string;
+  verdict?: "approve" | "request_changes" | "comment";
+  findings?: ReviewFinding[];
+};
 export type ReviewReceipt = { url: string };
 export type ReviewClaim =
   | { kind: "acquired"; owner: string }
@@ -61,6 +99,7 @@ export function bearerMatches(header: string | null, expected: string): boolean 
 export function reviewKey(input: ReviewInput): string {
   return createHash("sha256").update(JSON.stringify([
     input.installationId, input.repository.toLowerCase(), input.pullRequest, input.headSha,
+    input.idempotencyScope ?? "",
   ])).digest("hex");
 }
 
@@ -116,6 +155,7 @@ export async function handleReview(request: Request, host: ReviewHost): Promise<
       || target.pullRequest !== input.pullRequest) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
+  if (input.headSha === "0".repeat(40)) input = { ...input, headSha: target.headSha };
   if (target.headSha !== input.headSha) {
     return Response.json({ error: "stale_head" }, { status: 409 });
   }

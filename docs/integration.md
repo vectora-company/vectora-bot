@@ -81,9 +81,26 @@ vectora-bot config-check   # valida configuração e chave, sem rede
 vectora-bot serve          # sobe webhook + worker da fila
 ```
 
-O GitHub App deve estar instalado nos repositórios permitidos, com permissão
-de escrita em pull requests e assinatura de eventos de pull request. Aponte o
-webhook para `POST /webhooks/github` atrás de um reverse proxy com TLS.
+O GitHub App deve estar instalado nos repositórios permitidos, com
+`pull_requests: write`, `issues: write`, `contents: read`, `checks: read` e
+`statuses: read`. Assine `pull_request`, `issue_comment`,
+`pull_request_review_comment` e `check_run`. Aponte o webhook para
+`POST /webhooks/github` atrás de um reverse proxy com TLS.
+
+Eventos que enfileiram review durável:
+
+- PR aberto, atualizado, reaberto ou marcado pronto para review;
+- review solicitado ao bot do GitHub App;
+- menção `@vectora`/`@vectora-bot` ou `/vectora review` em comentário de PR
+  feito por `OWNER`, `MEMBER` ou `COLLABORATOR`;
+- `check_run` concluído com falha, timeout ou ação requerida em PR associado.
+
+O review busca corpo, arquivos, patches, conteúdo limitado dos arquivos
+ alterados e testes relacionados no head exato, além dos checks desse commit.
+Conteúdo do PR é dado não confiável. A saída é review formal
+(`APPROVE`, `REQUEST_CHANGES` ou `COMMENT`) com comentários inline somente em
+linhas ancoráveis do diff; achados sem âncora vão para o corpo. Marcador e
+chave de idempotência reconciliam replay e publicação parcial.
 
 | Variável | Valor |
 | --- | --- |
@@ -92,6 +109,7 @@ webhook para `POST /webhooks/github` atrás de um reverse proxy com TLS.
 | `VECTORA_GITHUB_WEBHOOK_SECRET` | Segredo do webhook do GitHub App |
 | `VECTORA_GITHUB_REPOSITORIES` | Allowlist `owner/repo` separada por vírgulas |
 | `VECTORA_GITHUB_INSTALLATIONS` | IDs numéricos de instalação, separados por vírgulas |
+| `VECTORA_GITHUB_BOT_LOGIN` | Login opcional do bot do App, ex. `vectora[bot]`, para review solicitado e menções |
 | `VECTORA_ENGINE_BASE_URL` | Endpoint OpenAI-compatível do modelo do operador |
 | `VECTORA_ENGINE_MODEL` | Nome do modelo nesse endpoint |
 | `VECTORA_ENGINE_API_KEY` | Chave opcional do endpoint de inferência |

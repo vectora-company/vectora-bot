@@ -1,19 +1,116 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { z } from "zod";
-import { bearerMatches, handleReview, parseReviewInput, readReviewInput, type ReviewHost } from "./review.js";
+import { bearerMatches, handleReview, parseReviewInput, readReviewInput, type ReviewHost, type ReviewInput } from "./review.js";
+import { LATEST_HEAD_SHA } from "./github.js";
 import type { SqliteReviewQueue } from "./review-queue.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
+const positiveId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const pullRequestSchema = z.object({
+  number: positiveId,
+  head: z.object({ sha: z.string() }),
+  user: z.object({ login: z.string(), type: z.string().optional() }).nullable().optional(),
+});
 const eventSchema = z.object({
   action: z.string(),
-  installation: z.object({ id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
+  installation: z.object({ id: positiveId }),
   repository: z.object({ full_name: z.string() }),
-  pull_request: z.object({
-    number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    head: z.object({ sha: z.string() }),
-  }),
+  pull_request: pullRequestSchema.optional(),
+  requested_reviewer: z.object({ login: z.string(), type: z.string().optional() }).nullable().optional(),
+  issue: z.object({
+    number: positiveId,
+    pull_request: z.object({ url: z.string() }).optional(),
+  }).optional(),
+  comment: z.object({
+    id: positiveId,
+    body: z.string().max(100_000),
+    author_association: z.string().optional(),
+    user: z.object({ login: z.string(), type: z.string().optional() }).nullable().optional(),
+  }).optional(),
+  check_run: z.object({
+    id: positiveId,
+    name: z.string().max(500),
+    status: z.string(),
+    conclusion: z.string().nullable(),
+    head_sha: z.string(),
+    app: z.object({ slug: z.string().optional(), name: z.string().optional() }).nullable().optional(),
+    pull_requests: z.array(z.object({
+      number: positiveId,
+      head: z.object({ sha: z.string() }),
+    })).max(20).default([]),
+  }).optional(),
 });
+
+export interface GitHubWebhookOptions {
+  botLogin?: string;
+}
+
+function normalizedLogin(login: string): string {
+  return login.trim().toLowerCase().replace(/\[bot\]$/, "");
+}
+
+function isBotReviewer(login: string, type: string | undefined, configured?: string): boolean {
+  if (configured) return normalizedLogin(login) === normalizedLogin(configured);
+  return type === "Bot" || login.toLowerCase().endsWith("[bot]");
+}
+
+function mentionsBot(body: string, configured?: string): boolean {
+  const names = configured ? [normalizedLogin(configured)] : ["vectora-bot", "vectora"];
+  const lower = body.toLowerCase();
+  return names.some((name) => new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\b|\\[bot\\])`).test(lower)) ||
+    /(^|\s)\/vectora(?:-bot)?\s+review\b/i.test(body);
+}
+
+/** Translate an authenticated GitHub delivery into a durable review job. */
+export function reviewInputFromGitHubEvent(
+  eventName: string | null,
+  raw: unknown,
+  deliveryId: string | null,
+  options: GitHubWebhookOptions = {},
+): ReviewInput | null {
+  const event = eventSchema.parse(raw);
+  const base = {
+    version: 1 as const,
+    installationId: event.installation.id,
+    repository: event.repository.full_name,
+    deliveryId: deliveryId ?? "",
+  };
+  if (eventName === "pull_request" && event.pull_request) {
+    if (["opened", "synchronize", "reopened", "ready_for_review"].includes(event.action)) {
+      return parseReviewInput({ ...base, pullRequest: event.pull_request.number,
+        headSha: event.pull_request.head.sha, trigger: "pull_request" });
+    }
+    if (event.action === "review_requested" && event.requested_reviewer &&
+        isBotReviewer(event.requested_reviewer.login, event.requested_reviewer.type, options.botLogin)) {
+      return parseReviewInput({ ...base, pullRequest: event.pull_request.number,
+        headSha: event.pull_request.head.sha, trigger: "review_requested",
+        idempotencyScope: `review-requested:${event.requested_reviewer.login.toLowerCase()}` });
+    }
+    return null;
+  }
+  if ((eventName === "issue_comment" || eventName === "pull_request_review_comment") &&
+      event.action === "created" && event.comment && event.issue?.pull_request) {
+    const association = event.comment.author_association ?? "";
+    if (!["OWNER", "MEMBER", "COLLABORATOR"].includes(association)) return null;
+    if (event.comment.user?.type === "Bot") return null;
+    if (!mentionsBot(event.comment.body, options.botLogin)) return null;
+    return parseReviewInput({ ...base, pullRequest: event.issue.number,
+      headSha: LATEST_HEAD_SHA, trigger: "mention",
+      idempotencyScope: `mention:${event.comment.id}` });
+  }
+  if (eventName === "check_run" && event.action === "completed" && event.check_run &&
+      ["failure", "timed_out", "action_required"].includes(event.check_run.conclusion ?? "")) {
+    const app = `${event.check_run.app?.slug ?? ""} ${event.check_run.app?.name ?? ""}`.toLowerCase();
+    if (app.includes("vectora")) return null;
+    const pull = event.check_run.pull_requests[0];
+    if (!pull) return null;
+    return parseReviewInput({ ...base, pullRequest: pull.number,
+      headSha: pull.head.sha || event.check_run.head_sha, trigger: "checks_failed",
+      idempotencyScope: `check:${event.check_run.id}` });
+  }
+  return null;
+}
 
 export function verifyGitHubSignature(body: Uint8Array, signature: string | null, secret: string): boolean {
   if (!secret || !signature || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false;
@@ -23,7 +120,7 @@ export function verifyGitHubSignature(body: Uint8Array, signature: string | null
 
 /** Authenticate GitHub before translating an event into the shared review contract. */
 export async function handleGitHubWebhook(request: Request, secret: string, host: ReviewHost,
-  queue?: SqliteReviewQueue): Promise<Response> {
+  queue?: SqliteReviewQueue, options: GitHubWebhookOptions = {}): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const reader = request.body?.getReader();
   if (!reader) return new Response(null, { status: 400 });
@@ -49,25 +146,18 @@ export async function handleGitHubWebhook(request: Request, secret: string, host
   if (!verifyGitHubSignature(body, request.headers.get("x-hub-signature-256"), secret)) {
     return new Response(null, { status: 401 });
   }
-  if (request.headers.get("x-github-event") !== "pull_request") return new Response(null, { status: 204 });
-  const deliveryId = request.headers.get("x-github-delivery");
-  let event: z.infer<typeof eventSchema>;
+  let input: ReviewInput | null;
   try {
-    event = eventSchema.parse(JSON.parse(body.toString("utf8")));
-  } catch {
-    return new Response(null, { status: 400 });
-  }
-  if (!["opened", "synchronize", "reopened", "ready_for_review"].includes(event.action)) {
-    return new Response(null, { status: 204 });
-  }
-  let input;
-  try {
-    input = parseReviewInput({ version: 1, installationId: event.installation.id,
-      repository: event.repository.full_name, pullRequest: event.pull_request.number,
-      headSha: event.pull_request.head.sha, deliveryId });
+    input = reviewInputFromGitHubEvent(
+      request.headers.get("x-github-event"),
+      JSON.parse(body.toString("utf8")),
+      request.headers.get("x-github-delivery"),
+      options,
+    );
   } catch {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
+  if (!input) return new Response(null, { status: 204 });
   if (queue) {
     try {
       return Response.json({ status: "queued", key: queue.enqueue(input) }, { status: 202 });
@@ -93,6 +183,7 @@ export async function handleGitHubWebhook(request: Request, secret: string, host
 /** Standalone host entry point. Bind locally by default and terminate TLS at the host proxy. */
 export function startWebhookServer(options: {
   host: ReviewHost; secret: string; port: number; hostname?: string; reviewToken?: string; queue?: SqliteReviewQueue;
+  botLogin?: string;
 }): Server {
   if (!options.secret) throw new Error("A GitHub webhook secret is required");
   const server = createServer(async (incoming, outgoing) => {
@@ -162,7 +253,7 @@ export function startWebhookServer(options: {
         ? await handleReview(request, { authenticate: async (req) => bearerMatches(req.headers.get("authorization"), options.reviewToken ?? ""),
             resolveTarget: (input) => options.host.resolveTarget(input), runReview: (target, signal) => options.host.runReview(target, signal),
             publishOnce: (input, result, key) => options.host.publishOnce(input, result, key), store: options.host.store })
-        : await handleGitHubWebhook(request, options.secret, options.host, options.queue);
+        : await handleGitHubWebhook(request, options.secret, options.host, options.queue, { botLogin: options.botLogin });
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     } catch {

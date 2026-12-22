@@ -15,7 +15,7 @@ import { SqliteReviewStore } from "./review-store.js";
 import { SqliteReviewQueue, startReviewWorker } from "./review-queue.js";
 import { ServicesIdentity } from "./services-identity.js";
 import { readBotConfig } from "./config.js";
-import { loadBotConfig } from "./bot-config.js";
+import { loadBotConfig, resolveRepositoryConfig } from "./bot-config.js";
 import { VERSION } from "./version.js";
 import { startWebhookServer } from "./webhook.js";
 
@@ -43,6 +43,7 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
   const port = config.VECTORA_WEBHOOK_PORT;
   const { binding: engine, resolved } = await loadEngine(env);
   console.log(`Vectora Bot: Engine binding loaded from ${resolved.bindingDir} (${resolved.source})`);
+  const declarative = loadBotConfig(resolve(config.VECTORA_BOT_CONFIG_PATH));
   const app = new GitHubAppResolver({ appId, privateKey, repositories, installations });
   const github = new GitHubReviews(app.resolve);
   const runReview = createEngineReviewer({ baseUrl, models: [model],
@@ -61,10 +62,13 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
       publishOnce: (input: Parameters<typeof github.publish>[0], result: Parameters<typeof github.publish>[1],
         key: string) => authorizeHosted().then((allowed) => {
           if (!allowed) throw new Error("Hosted entitlement is required");
+          if (!resolveRepositoryConfig(declarative, input.repository).enabled)
+            throw new Error("Repository is not enabled in bot configuration");
           return github.publish(input, result, key);
         }), runReview, store };
     const server = startWebhookServer({ secret, port, hostname: config.VECTORA_WEBHOOK_HOST,
       ...(env.VECTORA_REVIEW_TOKEN?.trim() ? { reviewToken: env.VECTORA_REVIEW_TOKEN.trim() } : {}),
+      ...(config.VECTORA_GITHUB_BOT_LOGIN ? { botLogin: config.VECTORA_GITHUB_BOT_LOGIN } : {}),
       host, queue });
     const stopWorker = startReviewWorker(queue, host);
     let closing: Promise<void> | undefined;

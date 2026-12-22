@@ -34,11 +34,11 @@ const reviewer = () => createEngineReviewer({ baseUrl: "http://localhost", model
 beforeEach(() => { state.delta = "Finding"; state.finish = true; state.stops = 0; });
 describe("Engine review adapter", () => {
   it("collects the completed review and closes the stream", async () => {
-    expect(await reviewer()(target, new AbortController().signal)).toEqual({ summary: "Finding" });
+    expect(await reviewer()(target, new AbortController().signal)).toEqual({ summary: "Finding", verdict: "comment", findings: [] });
     expect(state.stops).toBe(1);
   });
   it("rejects oversized output and closes the stream", async () => {
-    state.delta = "x".repeat(60_001);
+    state.delta = "x".repeat(120_001);
     await expect(reviewer()(target, new AbortController().signal)).rejects.toThrow("comment limit");
     expect(state.stops).toBe(1);
   });
