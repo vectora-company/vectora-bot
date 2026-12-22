@@ -74,5 +74,13 @@
     "@types/node": "24.19.2",
     "typescript": "7.0.2",
     "vitest": "4.1.12"
+  },
+  "peerDependencies": {
+    "@whiskeysockets/baileys": "^7.2.4"
+  },
+  "peerDependenciesMeta": {
+    "@whiskeysockets/baileys": {
+      "optional": true
+    }
   }
 }

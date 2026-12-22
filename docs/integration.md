@@ -318,3 +318,32 @@ Os dois últimos comandos exigem o binding nativo compilado. O último também
 usa o endpoint e a credencial configurados, enviando uma solicitação ao modelo.
 Os testes do runtime com provedor roteirizado exercitam a Engine nativa,
 aprovação, isolamento, deduplicação e reinício.
+
+## Canal WhatsApp direto
+
+O WhatsApp usa sessão pareada local do operador, sem relay. O transporte é o
+pacote opcional `@whiskeysockets/baileys`, instalado junto ao Bot; ele não é
+baixado nem executado pelo postinstall da Engine.
+
+| Variável | Valor |
+| --- | --- |
+| `VECTORA_WHATSAPP_ALLOWED_USERS` | Telefones/JIDs autorizados a conversar e aprovar, separados por vírgulas |
+| `VECTORA_WHATSAPP_ALLOWED_CHATS` | Opcional: JIDs de chats/grupos autorizados |
+| `VECTORA_WHATSAPP_AUTH_DIR` | Diretório privado da sessão pareada (padrão `./data/whatsapp-auth`) |
+| `VECTORA_WHATSAPP_PAIRING_PHONE` | Opcional: telefone E.164 para código de pareamento em vez de QR |
+| `VECTORA_BOT_OPERATOR` | Operador da instância (padrão `local`) |
+| `VECTORA_ENGINE_BASE_URL` / `VECTORA_ENGINE_MODEL` / `VECTORA_ENGINE_API_KEY` | Modelo do operador |
+| `VECTORA_BOT_DB_PATH` | SQLite do operador |
+
+```bash
+vectora-bot whatsapp
+```
+
+No primeiro uso, escaneie o QR ou informe o código de pareamento no celular.
+A sessão local equivale à conta pareada: proteja o diretório, faça backup
+criptografado e nunca o versione. Em grupo, o Bot só responde com menção ou
+reply a ele e apenas para usuário/chat autorizados. Aprovações mostram os
+argumentos completos e pedem `aprovar <código>` ou `recusar <código>`; em
+grupo sem allowlist explícita, o detalhe vai para a DM de quem pediu.
+Mensagens têm inbox durável, deduplicação, reconexão com backoff e entrega
+por chunks com registro idempotente.
