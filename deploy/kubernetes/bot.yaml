@@ -31,6 +31,18 @@ spec:
           image: vectora-bot:replace-with-pinned-tag
           ports:
             - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 30
           envFrom:
             - secretRef:
                 name: vectora-bot-config

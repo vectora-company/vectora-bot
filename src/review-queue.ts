@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { handleReview, parseReviewInput, reviewKey, type ReviewHost, type ReviewInput } from "./review";
+import { handleReview, parseReviewInput, reviewKey, type ReviewHost, type ReviewInput } from "./review.js";
 
 const LEASE_MS = 60_000;
 const MAX_ATTEMPTS = 8;

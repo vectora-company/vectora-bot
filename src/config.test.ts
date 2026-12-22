@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readBotConfig } from "./config";
+import { readBotConfig } from "./config.js";
 
 const env = { VECTORA_GITHUB_APP_ID: "123", VECTORA_GITHUB_PRIVATE_KEY_PATH: "/key.pem",
   VECTORA_GITHUB_WEBHOOK_SECRET: "secret", VECTORA_GITHUB_REPOSITORIES: "owner/repo, owner/other",

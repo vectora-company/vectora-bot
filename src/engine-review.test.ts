@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createEngineReviewer } from "./engine-review";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createEngineReviewer } from "./engine-review.js";
 
-const state = vi.hoisted(() => ({ delta: "Finding", finish: true, stops: 0 }));
-vi.mock("@vectora/engine", () => ({
+const state = { delta: "Finding", finish: true, stops: 0 };
+const fakeEngine = {
   chatContractVersion: () => 1,
   chatStream: () => {
     let step = 0;
@@ -28,9 +28,9 @@ vi.mock("@vectora/engine", () => ({
       },
     };
   },
-}));
+} as never;
 const target = { repository: "owner/repo", pullRequest: 2, headSha: "a".repeat(40), title: "PR", diff: "+x" };
-const reviewer = () => createEngineReviewer({ baseUrl: "http://localhost", models: ["model"] }, "model");
+const reviewer = () => createEngineReviewer({ baseUrl: "http://localhost", models: ["model"] }, "model", fakeEngine);
 beforeEach(() => { state.delta = "Finding"; state.finish = true; state.stops = 0; });
 describe("Engine review adapter", () => {
   it("collects the completed review and closes the stream", async () => {

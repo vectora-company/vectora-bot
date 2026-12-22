@@ -18,14 +18,63 @@ O diferencial é liberdade:
   você nem sabe qual é.
 
 A lógica reutilizável de runtime de IA vive na
-[Vectora Engine](https://github.com/vectora-company/engine), consumida pelo
-binding TypeScript `@vectora/engine`. O Bot é o host: integração com o GitHub,
-fila, publicação e configuração do operador.
+[Vectora Engine](https://github.com/vectora-company/engine) (Rust), consumida
+pelo binding TypeScript `@vectora/engine`, feito para o Bot. O Bot é o host:
+integração com o GitHub, fila, publicação e configuração do operador.
+
+## Instalação
+
+Pré-requisitos: Node.js 24+, Git e a toolchain Rust 1.95+ (via
+[rustup](https://rustup.rs)). A Engine ainda não foi publicada no Cargo/npm,
+então, temporariamente, o `postinstall` do Bot clona a revisão fixada da
+Engine (ver [engine.json](engine.json)) para o diretório de dados do usuário
+e compila o binding nativo lá:
+
+- Linux: `$XDG_DATA_HOME/vectora-bot/engine` (`~/.local/share/...`)
+- macOS: `~/Library/Application Support/vectora-bot/engine`
+- Windows: `%LOCALAPPDATA%\vectora-bot\engine`
+
+Instale o Bot globalmente a partir do Git (enquanto o pacote não está no npm):
+
+```bash
+npm install -g git+https://github.com/vectora-company/vectora-bot.git
+vectora-bot --help
+```
+
+O clone da Engine usa as suas credenciais Git, o que também funciona enquanto
+o repositório da Engine for privado. Se a instalação usar `--ignore-scripts`,
+ou se algum pré-requisito faltar, rode depois:
+
+```bash
+vectora-bot setup-engine   # clona/atualiza e compila a Engine fixada
+vectora-bot engine         # mostra onde a Engine foi resolvida
+```
+
+A revisão e a versão do contrato são mantidas em `engine.json`. O instalador
+recusa checkouts alterados ou com origem diferente e o runtime verifica a
+preparação antes de usá-la. Pacotes standalone priorizam o binding incluído.
+
+Quando a Engine for publicada no Cargo/npm, `@vectora/engine` vira uma
+dependência normal de registry e o postinstall deixa de existir.
+
+## Uso
+
+Configure as variáveis de ambiente (GitHub App, allowlist e o seu modelo) e
+suba o servidor:
+
+```bash
+vectora-bot config-check   # valida a configuração sem rede
+vectora-bot serve          # webhook + fila de reviews (padrão sem comando)
+```
+
+A referência completa — variáveis, rotas HTTP, GitHub Action, Docker,
+Kubernetes, overrides da Engine e modo hospedado opcional — está em
+[docs/integration.md](docs/integration.md).
 
 ## Desenvolvimento
 
-Use Node.js 24 ou superior, Bun 1.4.5 e a toolchain Rust exigida pela Engine.
-Mantenha os checkouts lado a lado:
+Mantenha os checkouts lado a lado; em desenvolvimento o Bot usa o binding do
+checkout irmão `../engine` (o postinstall é pulado em checkout de código):
 
 ```text
 workspace/
@@ -34,26 +83,30 @@ workspace/
 ```
 
 ```bash
-pnpm --dir ../engine/bindings/typescript install --frozen-lockfile
-pnpm --dir ../engine/bindings/typescript build
-bun install --frozen-lockfile
-bun run check
-```
+# compilar o binding da Engine uma vez (exige Rust 1.95+)
+npm --prefix ../engine/bindings/typescript install --ignore-scripts
+npm --prefix ../engine/bindings/typescript run build
 
-Para subir o servidor localmente, configure as variáveis de ambiente e rode
-`bun run bot:serve`. A referência completa de configuração, distribuição
-standalone, Docker, Kubernetes e GitHub Action está em
-[docs/integration.md](docs/integration.md).
+bun install --ignore-scripts
+bun run check   # typecheck (contra os tipos-fonte da Engine) + testes
+bun run dev     # servidor a partir do código-fonte
+```
 
 ## Estrutura
 
-- `src/cli.ts` — entrada standalone: servidor, `config-check` e `identity`.
-- `src/webhook.ts` — webhook do GitHub e endpoint de review da Action.
+- `src/cli.ts` — comandos: `serve`, `config-check`, `identity`, `engine`,
+  `setup-engine`, `--help`, `--version`.
+- `src/webhook.ts` — rotas HTTP: `POST /webhooks/github`, `POST /v1/reviews`,
+  `GET /v1/reviews/{key}`, `GET /healthz`.
 - `src/review-queue.ts` e `src/review-store.ts` — fila durável e leases em SQLite.
 - `src/github.ts` e `src/github-app.ts` — GitHub App, allowlist e publicação.
 - `src/engine-review.ts` — review direto sobre o `chatStream` da Engine.
+- `src/engine-path.ts` e `src/engine-loader.ts` — resolução e carregamento do
+  binding da Engine (override, checkout irmão, Engine do postinstall).
 - `src/config.ts` — configuração do operador via ambiente.
 - `src/services-identity.ts` — validação opcional de conta no modo hospedado.
+- `scripts/postinstall.mjs` — prepara a Engine na instalação global.
+- `engine.json` — revisão fixada da Engine consumida pelo Bot.
 
 O modo hospedado é opcional e só valida conta/assinatura no Services antes de
 acessar ou publicar reviews. O padrão é self-hosted, sem conta no Services.

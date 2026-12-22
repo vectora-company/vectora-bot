@@ -25,10 +25,8 @@ jobs:
           path: vectora-bot
       - name: Resolve pinned Engine revision
         id: engine
-        working-directory: vectora-bot
         run: |
-          revision="$(sed -n 's/^ARG ENGINE_REV=//p' Dockerfile)"
-          test -n "$revision"
+          revision="$(jq -er .revision vectora-bot/engine.json)"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -45,7 +43,7 @@ jobs:
       - name: Install Protocol Buffers compiler
         run: |
           sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
+          sudo apt-get install -y protobuf-compiler libprotobuf-dev
           protoc --version
       - name: Build Engine binding
         working-directory: engine/bindings/typescript
@@ -58,13 +56,25 @@ jobs:
       - name: Check
         working-directory: vectora-bot
         run: bun run check
-      - name: Build and validate CLI syntax
+      - name: Build and smoke-test the CLI
         working-directory: vectora-bot
         run: |
-          bun build src/cli.ts --target=node --outdir=/tmp/vectora-bot-smoke --external @vectora/engine
-          node --check /tmp/vectora-bot-smoke/cli.js
+          bun run build
+          node dist/cli.js --version
+          node dist/cli.js engine
       - name: Package standalone server
         working-directory: vectora-bot
         run: |
           bun run bot:package
-          node --check .vectora-build/vectora-bot/bin/vectora-bot.js
+          node .vectora-build/vectora-bot/bin/vectora-bot.js --version
+          node .vectora-build/vectora-bot/bin/vectora-bot.js engine
+
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container
+        run: docker build -t vectora-bot:ci .
+      - name: Smoke-test container CLI
+        run: docker run --rm vectora-bot:ci --version

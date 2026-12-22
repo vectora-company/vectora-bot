@@ -1,15 +1,20 @@
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { createEngineReviewer } from "./engine-review";
-import { GitHubReviews } from "./github";
-import { GitHubAppResolver } from "./github-app";
-import { SqliteReviewStore } from "./review-store";
-import { SqliteReviewQueue, startReviewWorker } from "./review-queue";
-import { ServicesIdentity } from "./services-identity";
-import { readBotConfig } from "./config";
-import { startWebhookServer } from "./webhook";
+import { createEngineReviewer } from "./engine-review.js";
+import { loadEngine } from "./engine-loader.js";
+import { engineSetupHint, packageRoot, readEnginePin, resolveEngine } from "./engine-path.js";
+import { GitHubReviews } from "./github.js";
+import { GitHubAppResolver } from "./github-app.js";
+import { SqliteReviewStore } from "./review-store.js";
+import { SqliteReviewQueue, startReviewWorker } from "./review-queue.js";
+import { ServicesIdentity } from "./services-identity.js";
+import { readBotConfig } from "./config.js";
+import { VERSION } from "./version.js";
+import { startWebhookServer } from "./webhook.js";
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
   const value = env[key]?.trim();
@@ -17,7 +22,7 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
   return value;
 }
 
-export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
+export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
   const config = readBotConfig(env);
   const mode = config.VECTORA_BOT_MODE;
   const identity = mode === "hosted"
@@ -33,10 +38,12 @@ export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
   const model = config.VECTORA_ENGINE_MODEL;
   const baseUrl = config.VECTORA_ENGINE_BASE_URL;
   const port = config.VECTORA_WEBHOOK_PORT;
+  const { binding: engine, resolved } = await loadEngine(env);
+  console.log(`Vectora Bot: Engine binding loaded from ${resolved.bindingDir} (${resolved.source})`);
   const app = new GitHubAppResolver({ appId, privateKey, repositories, installations });
   const github = new GitHubReviews(app.resolve);
   const runReview = createEngineReviewer({ baseUrl, models: [model],
-    ...(env.VECTORA_ENGINE_API_KEY ? { apiKey: env.VECTORA_ENGINE_API_KEY } : {}) }, model);
+    ...(env.VECTORA_ENGINE_API_KEY ? { apiKey: env.VECTORA_ENGINE_API_KEY } : {}) }, model, engine);
   const dbPath = resolve(env.VECTORA_BOT_DB_PATH ?? "./data/vectora-bot.sqlite");
   mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(dbPath);
@@ -70,37 +77,123 @@ export function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv[2] === "identity") {
-    void (async () => {
-      const identity = new ServicesIdentity(required(process.env, "VECTORA_SERVICES_URL"));
-      const license = await identity.validate(required(process.env, "VECTORA_TOKEN"));
-      console.log(JSON.stringify({ valid: license.valid, tier: license.tier, status: license.status }));
-      if (!license.valid) process.exitCode = 1;
-    })().catch(() => { console.error("Vectora Bot: identity validation failed"); process.exitCode = 1; });
-  } else if (process.argv[2] === "config-check") {
-    try {
-      const config = readBotConfig(process.env);
-      new GitHubAppResolver({ appId: config.VECTORA_GITHUB_APP_ID,
-        privateKey: readFileSync(config.VECTORA_GITHUB_PRIVATE_KEY_PATH, "utf8"),
-        repositories: config.repositories, installations: config.installations });
-      if (config.VECTORA_BOT_MODE === "hosted") new ServicesIdentity(config.VECTORA_SERVICES_URL!);
-      console.log(JSON.stringify({ valid: true, mode: config.VECTORA_BOT_MODE,
-        repositories: config.repositories.length, installations: config.installations.length,
-        networkVerified: false }));
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : "Invalid configuration");
-      process.exitCode = 1;
-    }
-  } else try {
-    const app = startVectoraBot();
-    app.server.on("error", () => { console.error("Vectora Bot: HTTP server failed"); process.exitCode = 1; });
-    app.server.on("listening", () => console.log("Vectora Bot webhook server listening"));
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      process.once(signal, () => { void app.close().catch(() => { process.exitCode = 1; }); });
+export const USAGE = `Vectora Bot ${VERSION} — self-hosted GitHub pull request review with your own model.
+
+Usage:
+  vectora-bot [serve]       Start the webhook/review server (default)
+  vectora-bot config-check  Validate configuration without network access
+  vectora-bot identity      Validate a Vectora token against Services
+  vectora-bot engine        Show the resolved Engine checkout and binding status
+  vectora-bot setup-engine  Clone/build the pinned Engine (what postinstall does)
+  vectora-bot --help        Show this help
+  vectora-bot --version     Show the version
+
+Configuration is via environment variables; see docs/integration.md.`;
+
+export interface CliIo {
+  log(message: string): void;
+  error(message: string): void;
+}
+
+const defaultIo: CliIo = {
+  log: (message) => console.log(message),
+  error: (message) => console.error(message),
+};
+
+/** Returns the process exit code; serve keeps running until signalled. */
+export async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+  io: CliIo = defaultIo,
+): Promise<number> {
+  const [command, ...rest] = argv;
+  try {
+    if (rest.length) throw new Error(`Unexpected arguments: ${rest.join(" ")}`);
+    switch (command) {
+      case undefined:
+      case "serve": {
+        if (rest.length) throw new Error(`Unexpected arguments: ${rest.join(" ")}`);
+        const app = await startVectoraBot(env);
+        app.server.on("error", () => { io.error("Vectora Bot: HTTP server failed"); process.exitCode = 1; });
+        app.server.on("listening", () => io.log("Vectora Bot webhook server listening"));
+        for (const signal of ["SIGINT", "SIGTERM"] as const) {
+          process.once(signal, () => { void app.close().catch(() => { process.exitCode = 1; }); });
+        }
+        return 0;
+      }
+      case "config-check": {
+        const config = readBotConfig(env);
+        new GitHubAppResolver({ appId: config.VECTORA_GITHUB_APP_ID,
+          privateKey: readFileSync(config.VECTORA_GITHUB_PRIVATE_KEY_PATH, "utf8"),
+          repositories: config.repositories, installations: config.installations });
+        if (config.VECTORA_BOT_MODE === "hosted") new ServicesIdentity(config.VECTORA_SERVICES_URL!);
+        const engine = resolveEngine(env);
+        io.log(JSON.stringify({ valid: engine?.built === true, mode: config.VECTORA_BOT_MODE,
+          repositories: config.repositories.length, installations: config.installations.length,
+          engine: engine ? { source: engine.source, bindingDir: engine.bindingDir, built: engine.built } : null,
+          networkVerified: false }));
+        return engine?.built ? 0 : 1;
+      }
+      case "identity": {
+        const identity = new ServicesIdentity(required(env, "VECTORA_SERVICES_URL"));
+        const license = await identity.validate(required(env, "VECTORA_TOKEN"));
+        io.log(JSON.stringify({ valid: license.valid, tier: license.tier, status: license.status }));
+        return license.valid ? 0 : 1;
+      }
+      case "engine": {
+        const pin = readEnginePin();
+        const engine = resolveEngine(env);
+        if (engine?.built) await loadEngine(env);
+        io.log(JSON.stringify({
+          pinned: pin,
+          resolved: engine
+            ? { source: engine.source, root: engine.root, bindingDir: engine.bindingDir, built: engine.built }
+            : null,
+          ...(engine?.built ? {} : { hint: engineSetupHint(engine) }),
+        }, null, 2));
+        return engine?.built ? 0 : 1;
+      }
+      case "setup-engine": {
+        const script = join(packageRoot(), "scripts", "postinstall.mjs");
+        const result = spawnSync(process.execPath, [script, "--force", ...rest], {
+          stdio: "inherit",
+          env,
+        });
+        if (result.error) throw result.error;
+        return result.status ?? 1;
+      }
+      case "help":
+      case "--help":
+      case "-h":
+        io.log(USAGE);
+        return 0;
+      case "version":
+      case "--version":
+      case "-v":
+        io.log(VERSION);
+        return 0;
+      default:
+        io.error(`Unknown command: ${command}\n\n${USAGE}`);
+        return 2;
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : "Vectora Bot startup failed");
-    process.exitCode = 1;
+    io.error(error instanceof Error ? error.message : "Vectora Bot failed");
+    return 1;
   }
+}
+
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(resolve(entry)) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
+  void main().then((code) => {
+    if (code !== 0) process.exitCode = code;
+  });
 }

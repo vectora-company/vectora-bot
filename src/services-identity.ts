@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VERSION } from "./version.js";
 
 const licenseSchema = z.object({
   valid: z.boolean(), tier: z.string().nullable().default(null), status: z.string().default("unknown"),
@@ -20,7 +21,7 @@ export class ServicesIdentity {
     if (!token.trim()) throw new Error("Vectora token is required");
     const response = await this.fetcher(`${this.endpoint}/license/validate`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, version: "vectora-bot/0.1.0" }),
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, version: `vectora-bot/${VERSION}` }),
     });
     if (!response.ok) throw new Error("Services identity is unavailable");
     return licenseSchema.parse(await response.json());

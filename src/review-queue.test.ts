@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SqliteReviewQueue, startReviewWorker } from "./review-queue";
-import { SqliteReviewStore } from "./review-store";
-import type { ReviewHost, ReviewInput } from "./review";
+import { SqliteReviewQueue, startReviewWorker } from "./review-queue.js";
+import { SqliteReviewStore } from "./review-store.js";
+import type { ReviewHost, ReviewInput } from "./review.js";
 
 const databases: DatabaseSync[] = [];
 afterEach(() => databases.splice(0).forEach((db) => db.close()));

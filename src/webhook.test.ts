@@ -1,10 +1,10 @@
 import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SqliteReviewStore } from "./review-store";
-import { SqliteReviewQueue } from "./review-queue";
-import type { ReviewHost } from "./review";
-import { handleGitHubWebhook, startWebhookServer } from "./webhook";
+import { SqliteReviewStore } from "./review-store.js";
+import { SqliteReviewQueue } from "./review-queue.js";
+import type { ReviewHost } from "./review.js";
+import { handleGitHubWebhook, startWebhookServer } from "./webhook.js";
 
 const dbs: DatabaseSync[] = [];
 afterEach(() => dbs.splice(0).forEach((db) => db.close()));
@@ -83,7 +83,10 @@ describe("GitHub webhook", () => {
       });
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Missing address");
-      const response = await fetch(`http://127.0.0.1:${address.port}/webhooks/github`, {
+      const health = await fetch(`http://127.0.0.1:${address.port}/healthz?probe=1`);
+      expect(health.status).toBe(200);
+      expect(await health.json()).toEqual({ status: "ok" });
+      const response = await fetch(`http://127.0.0.1:${address.port}/webhooks/github?source=test`, {
         method: "POST", headers: headers(), body: payload,
       });
       expect(response.status).toBe(200);

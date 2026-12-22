@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { z } from "zod";
-import { bearerMatches, handleReview, parseReviewInput, readReviewInput, type ReviewHost } from "./review";
-import type { SqliteReviewQueue } from "./review-queue";
+import { bearerMatches, handleReview, parseReviewInput, readReviewInput, type ReviewHost } from "./review.js";
+import type { SqliteReviewQueue } from "./review-queue.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
 const eventSchema = z.object({
@@ -96,9 +96,16 @@ export function startWebhookServer(options: {
 }): Server {
   if (!options.secret) throw new Error("A GitHub webhook secret is required");
   const server = createServer(async (incoming, outgoing) => {
-    const reviewRoute = incoming.url === "/v1/reviews" && Boolean(options.reviewToken);
+    const pathname = new URL(incoming.url ?? "/", "http://localhost").pathname;
+    if (pathname === "/healthz") {
+      if (incoming.method !== "GET") { outgoing.writeHead(405).end(); return; }
+      outgoing.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+        .end(JSON.stringify({ status: "ok" }));
+      return;
+    }
+    const reviewRoute = pathname === "/v1/reviews" && Boolean(options.reviewToken);
     const statusKey = options.queue && options.reviewToken
-      ? /^\/v1\/reviews\/([a-f0-9]{64})$/.exec(incoming.url ?? "")?.[1] : undefined;
+      ? /^\/v1\/reviews\/([a-f0-9]{64})$/.exec(pathname)?.[1] : undefined;
     if (statusKey) {
       if (incoming.method !== "GET") { outgoing.writeHead(405).end(); return; }
       if (!bearerMatches(incoming.headers.authorization ?? null, options.reviewToken ?? "")) {
@@ -111,7 +118,7 @@ export function startWebhookServer(options: {
       } catch { outgoing.writeHead(503).end(); }
       return;
     }
-    if (incoming.url !== "/webhooks/github" && !reviewRoute) {
+    if (pathname !== "/webhooks/github" && !reviewRoute) {
       outgoing.writeHead(404).end();
       return;
     }

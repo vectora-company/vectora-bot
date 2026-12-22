@@ -1,6 +1,6 @@
 import { createSign, createPrivateKey, type KeyObject } from "node:crypto";
 import { z } from "zod";
-import type { InstallationClient } from "./github";
+import type { InstallationClient } from "./github.js";
 
 const repoPattern = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_.-]{1,100}$/;
 const installationSchema = z.object({ id: z.number().int().positive() });
