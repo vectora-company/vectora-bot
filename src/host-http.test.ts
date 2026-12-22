@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadEngine } from "./engine-loader.js";
+import { loadHostEngine } from "./engine-loader.js";
 import { HostRuntime } from "./host-runtime.js";
 import { MemoryChannel } from "./memory-channel.js";
 import { SessionStore } from "./session-store.js";
@@ -32,7 +32,7 @@ it.runIf(process.env.VECTORA_TEST_ENGINE === "1")("recebe SSE OpenAI-compatible 
   const dir = mkdtempSync(join(tmpdir(), "bot-http-"));
   const store = new SessionStore(join(dir, "db.sqlite"));
   try {
-    const { binding } = await loadEngine();
+    const { binding } = await loadHostEngine();
     const channel = new MemoryChannel();
     const runtime = new HostRuntime(binding, store, channel,
       { operator: "test", baseUrl: `http://127.0.0.1:${address.port}/v1`, model: "test" });

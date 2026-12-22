@@ -1,4 +1,4 @@
-import type { ToolContract, JsonValue } from "@vectora/engine";
+import type { ToolContract, JsonValue } from "./engine-contract.js";
 import type { SessionStore } from "./session-store.js";
 
 export function hostTools(version: number): ToolContract[] {

@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { sessionKey, type ChannelIdentity, type ChannelMessage } from "./channel.js";
-import type { ChatRequest, DurableToolPolicyState, ModelToolLoopState, RunLifecycle, ChatCompletion } from "@vectora/engine";
+import type { ChatRequest, DurableToolPolicyState, ModelToolLoopState, RunLifecycle, ChatCompletion } from "./engine-contract.js";
 
 export interface Checkpoint {
   run: RunLifecycle;
@@ -12,7 +12,7 @@ export interface Checkpoint {
   messages: ChatRequest["messages"];
   completion?: ChatCompletion;
 }
-export type TurnStatus = "running" | "approval" | "executing" | "completed" | "cancelled" | "recovery";
+export type TurnStatus = "queued" | "running" | "approval" | "executing" | "completed" | "cancelled" | "recovery";
 export interface StoredTurn {
   id: string;
   status: TurnStatus;
@@ -31,14 +31,29 @@ export class SessionStore {
   constructor(readonly path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(path);
-    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS host_sessions (
         id TEXT PRIMARY KEY, history TEXT NOT NULL DEFAULT '[]', lease TEXT, expires INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS host_turns (
         id TEXT PRIMARY KEY, session TEXT NOT NULL, message_id TEXT NOT NULL,
         status TEXT NOT NULL, input_hash TEXT NOT NULL, checkpoint TEXT, response TEXT, UNIQUE(session,message_id));
       CREATE TABLE IF NOT EXISTS host_notes (
-        session TEXT NOT NULL, call_id TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(session,call_id));`);
+        session TEXT NOT NULL, call_id TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(session,call_id));
+      CREATE TABLE IF NOT EXISTS host_outbox (
+        turn_id TEXT PRIMARY KEY, session TEXT NOT NULL, text TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0);`);
+    const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+    if (version > 2) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
+    if (version < 1) this.transaction(() => {
+      const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
+      if (!columns.some((column) => column.name === "message")) this.db.exec("ALTER TABLE host_turns ADD COLUMN message TEXT");
+      this.db.exec("PRAGMA user_version=1");
+    });
+    if (version < 2) this.transaction(() => {
+      const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
+      if (!columns.some((column) => column.name === "created_at"))
+        this.db.exec("ALTER TABLE host_turns ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
+      this.db.exec("PRAGMA user_version=2");
+    });
   }
   close() { this.db.close(); }
   private transaction<T>(fn: () => T): T {
@@ -55,7 +70,7 @@ export class SessionStore {
       .get(session, id) as TurnRow | undefined;
     return row ? decode(row) : null;
   }
-  claimMessage(message: ChannelMessage): { session: string; lease?: string; turn: StoredTurn; history: ChatRequest["messages"] } {
+  claimMessage(message: ChannelMessage, messagesPerMinute = 30): { session: string; lease?: string; turn: StoredTurn; history: ChatRequest["messages"] } {
     const session = sessionKey(message);
     if (!message.id.trim() || !message.text.trim() || message.text.length > 64_000) throw new Error("Mensagem inválida");
     return this.transaction(() => {
@@ -69,14 +84,44 @@ export class SessionStore {
           throw new Error("Identificador de mensagem reutilizado com outro conteúdo");
         return { session, turn: decode(existing), history };
       }
-      const active = this.db.prepare("SELECT id,status FROM host_turns WHERE session=? AND status IN ('running','approval','executing','recovery') LIMIT 1")
+      if (!Number.isSafeInteger(messagesPerMinute) || messagesPerMinute < 1)
+        throw new Error("Limite de mensagens inválido");
+      const recent = this.db.prepare("SELECT count(*) AS n FROM host_turns WHERE session=? AND created_at>?")
+        .get(session, Date.now() - 60_000);
+      if (Number(recent?.n) >= messagesPerMinute) throw new Error("Limite de mensagens excedido");
+      const active = this.db.prepare("SELECT id,status FROM host_turns WHERE session=? AND status IN ('queued','running','approval','executing','recovery') LIMIT 1")
         .get(session);
-      if (active) throw new Error("Sessão possui turno pendente");
-      const lease = this.acquire(session);
       const id = randomUUID();
-      this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status) VALUES (?,?,?,?,'running')").run(id, session, message.id, inputHash);
+      if (active) {
+        this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status,message,created_at) VALUES (?,?,?,?,'queued',?,?)")
+          .run(id, session, message.id, inputHash, JSON.stringify(message), Date.now());
+        return { session, turn: { id, status: "queued", checkpoint: null, response: null }, history };
+      }
+      const lease = this.acquire(session);
+      this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status,message,created_at) VALUES (?,?,?,?,'running',?,?)")
+        .run(id, session, message.id, inputHash, JSON.stringify(message), Date.now());
       return { session, lease, turn: { id, status: "running", checkpoint: null, response: null }, history };
     });
+  }
+  claimQueued(session: string): { message: ChannelMessage; lease: string; turn: StoredTurn; history: ChatRequest["messages"] } | null {
+    return this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM host_turns WHERE session=? AND status IN ('running','approval','executing','recovery') LIMIT 1").get(session)) return null;
+      const row = this.db.prepare("SELECT id,message FROM host_turns WHERE session=? AND status='queued' ORDER BY rowid LIMIT 1")
+        .get(session) as { id: string; message: string } | undefined;
+      if (!row) return null;
+      const lease = this.acquire(session);
+      this.db.prepare("UPDATE host_turns SET status='running' WHERE id=?").run(row.id);
+      const history = JSON.parse(String(this.db.prepare("SELECT history FROM host_sessions WHERE id=?").get(session)?.history)) as ChatRequest["messages"];
+      return { message: JSON.parse(row.message) as ChannelMessage, lease,
+        turn: { id: row.id, status: "running", checkpoint: null, response: null }, history };
+    });
+  }
+  outbox(session: string): { turn_id: string; text: string }[] {
+    return this.db.prepare("SELECT turn_id,text FROM host_outbox WHERE session=? AND delivered=0 ORDER BY rowid")
+      .all(session) as { turn_id: string; text: string }[];
+  }
+  delivered(session: string, id: string) {
+    this.db.prepare("UPDATE host_outbox SET delivered=1 WHERE session=? AND turn_id=?").run(session, id);
   }
   private acquire(session: string): string {
     const lease = randomUUID();
@@ -115,8 +160,18 @@ export class SessionStore {
       this.assertLease(session, lease);
       this.db.prepare("UPDATE host_turns SET status=?,checkpoint=?,response=? WHERE id=? AND session=?")
         .run(status, checkpoint ? JSON.stringify(checkpoint) : null, response, id, session);
-      if (status === "completed" && checkpoint) this.db.prepare("UPDATE host_sessions SET history=? WHERE id=?")
-        .run(JSON.stringify(checkpoint.messages), session);
+      if (status === "completed" && checkpoint) {
+        // Trim whole user turns so assistant tool calls never lose their results.
+        const messages = [...checkpoint.messages];
+        while (messages.length > 100 || Buffer.byteLength(JSON.stringify(messages)) > 1_000_000) {
+          const next = messages.findIndex((m, index) => index > 0 && typeof m === "object" && m !== null && !Array.isArray(m) && m.role === "user");
+          if (next < 0) { messages.length = 0; break; }
+          messages.splice(0, next);
+        }
+        this.db.prepare("UPDATE host_sessions SET history=? WHERE id=?").run(JSON.stringify(messages), session);
+      }
+      if (response !== null) this.db.prepare("INSERT OR IGNORE INTO host_outbox(turn_id,session,text) VALUES (?,?,?)")
+        .run(id, session, response);
     });
   }
   saveNote(session: string, lease: string, callId: string, text: string) {

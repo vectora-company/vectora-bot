@@ -1,4 +1,4 @@
-import type { ApprovalRequest } from "@vectora/engine";
+import type { ApprovalRequest } from "./engine-contract.js";
 
 /** Identity is supplied by the authenticated channel adapter. */
 export interface ChannelIdentity {
@@ -17,7 +17,9 @@ export interface ChannelApproval extends ChannelIdentity {
   approved: boolean;
 }
 export interface ChannelAdapter {
-  send(identity: ChannelIdentity, text: string): Promise<void>;
+  send(identity: ChannelIdentity, text: string, deliveryId?: string): Promise<void>;
+  /** Optional transient preview. The final response is delivered through send. */
+  preview?(identity: ChannelIdentity, turnId: string, delta: string): Promise<void>;
   requestApproval(identity: ChannelIdentity, turnId: string, request: ApprovalRequest, argumentsValue: unknown): Promise<void>;
 }
 export function sessionKey(identity: ChannelIdentity): string {

@@ -58,12 +58,33 @@ jobs:
         env:
           VECTORA_TEST_ENGINE: "1"
         run: bun run check
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate repository tasks and hooks
+        working-directory: vectora-bot
+        env:
+          VECTORA_TEST_ENGINE: "1"
+        run: |
+          python -m pip install scons pre-commit
+          scons lint
+          pre-commit run --all-files
+          scons build
       - name: Build and smoke-test the CLI
         working-directory: vectora-bot
         run: |
           bun run build
           node dist/cli.js --version
           node dist/cli.js engine
+      - name: Verify isolated global package
+        working-directory: vectora-bot
+        run: |
+          package="$(npm pack --ignore-scripts --silent)"
+          prefix="$(mktemp -d)"
+          npm install --global --prefix "$prefix" --ignore-scripts "$PWD/$package"
+          cd "$prefix"
+          VECTORA_ENGINE_PATH="$GITHUB_WORKSPACE/engine" "$prefix/bin/vectora-bot" engine
+          rm -rf "$prefix"
       - name: Package standalone server
         working-directory: vectora-bot
         run: |
@@ -79,4 +100,6 @@ jobs:
       - name: Build container
         run: docker build -t vectora-bot:ci .
       - name: Smoke-test container CLI
-        run: docker run --rm vectora-bot:ci --version
+        run: |
+          docker run --rm vectora-bot:ci --version
+          docker run --rm vectora-bot:ci engine

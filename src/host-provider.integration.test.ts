@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadEngine } from "./engine-loader.js";
+import { loadHostEngine } from "./engine-loader.js";
 import { HostRuntime } from "./host-runtime.js";
 import { MemoryChannel } from "./memory-channel.js";
 import { SessionStore } from "./session-store.js";
@@ -15,7 +15,7 @@ it.runIf(process.env.VECTORA_TEST_PROVIDER === "1")("chat real pelo binding da E
   const dir = mkdtempSync(join(tmpdir(), "bot-provider-"));
   const store = new SessionStore(join(dir, "test.sqlite"));
   try {
-    const { binding } = await loadEngine();
+    const { binding } = await loadHostEngine();
     const channel = new MemoryChannel();
     const runtime = new HostRuntime(binding, store, channel, { operator: "test", baseUrl, model,
       ...(process.env.VECTORA_ENGINE_API_KEY ? { apiKey: process.env.VECTORA_ENGINE_API_KEY } : {}) });

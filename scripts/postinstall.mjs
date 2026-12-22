@@ -78,8 +78,10 @@ function checkPrerequisites(plan) {
     cargo: "install the Rust toolchain via rustup (https://rustup.rs); the Engine requires Rust 1.95+",
     rustc: "install the Rust toolchain via rustup (https://rustup.rs); the Engine requires Rust 1.95+",
     npm: "install Node.js 24+ (https://nodejs.org), which provides npm",
+    protoc: "install Protocol Buffers compiler (protoc) for the Engine build",
+    node: "install Node.js 24+ (https://nodejs.org)",
   };
-  for (const tool of ["git", "cargo", "rustc", "node"]) {
+  for (const tool of ["git", "cargo", "rustc", "node", "npm", "protoc"]) {
     const probe = spawnSync(tool, ["--version"], { stdio: "pipe", shell: false });
     if (probe.error || probe.status !== 0) missing.push(`  - ${tool}: ${hints[tool]}`);
   }

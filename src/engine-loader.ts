@@ -35,8 +35,13 @@ export interface EngineBinding {
   ): AsyncIterable<EngineChatEvent>;
 }
 
-export interface LoadedEngine {
+export interface LoadedHostEngine {
   binding: HostEngine;
+  resolved: ResolvedEngine;
+}
+
+export interface LoadedEngine {
+  binding: EngineBinding;
   resolved: ResolvedEngine;
 }
 
@@ -66,9 +71,34 @@ export async function loadEngine(
   if (binding.chatContractVersion() !== expected) {
     throw new Error("Engine chat contract does not match engine.json. Rebuild the pinned Engine.");
   }
-  const host = binding as Partial<HostEngine>;
+  return { binding: binding as EngineBinding, resolved };
+}
+
+/** Versions of the independent Engine contracts used by the host. */
+export const HOST_CONTRACT_VERSIONS = {
+  runContractVersion: 1,
+  toolContractVersion: 1,
+  toolPolicyContractVersion: 1,
+  toolResultContractVersion: 2,
+  modelToolLoopContractVersion: 3,
+} as const;
+
+export function validateHostVersions(binding: Partial<HostEngine>): void {
+  for (const [name, expected] of Object.entries(HOST_CONTRACT_VERSIONS)) {
+    const version = binding[name as keyof typeof HOST_CONTRACT_VERSIONS];
+    if (typeof version !== "function" || version() !== expected) {
+      throw new Error(`Contrato da Engine incompatível: ${name}. Reconstrua a revisão fixada.`);
+    }
+  }
+}
+
+/** Load and validate the additional contract required by channel hosts. */
+export async function loadHostEngine(env: NodeJS.ProcessEnv = process.env, root?: string): Promise<LoadedHostEngine> {
+  const loaded = await loadEngine(env, root);
+  const host = loaded.binding as Partial<HostEngine>;
+  const entry = pathToFileURL(join(loaded.resolved.bindingDir, "dist", "index.js")).href;
   const required = ["assembleTurn", "runContractVersion", "createRun", "transitionRun",
-    "toolContractVersion", "toolPolicyContractVersion", "toolResultContractVersion",
+    "toolContractVersion", "toolPolicyContractVersion", "toolResultContractVersion", "modelToolLoopContractVersion",
     "toolChatDefinitions", "validateToolResultOutput", "toolResultToChatMessage",
     "startModelToolLoop", "acceptModelTurn", "submitToolResult", "recoverModelToolLoop",
     "cancelModelToolLoop", "reconcileToolResult", "sqliteToolPolicySave", "sqliteToolPolicyAuthorize",
@@ -76,6 +106,7 @@ export async function loadEngine(
   if (required.some((name) => typeof host[name] !== "function")) {
     throw new Error("Engine binding lacks the host runtime contract. Rebuild the pinned Engine.");
   }
+  validateHostVersions(host);
   const bindingHost = host as HostEngine;
   // Node and the native binding may link different SQLite libraries. On Unix
   // their independent lock bookkeeping is unsafe inside one process.
@@ -94,13 +125,18 @@ export async function loadEngine(
       }
     `;
     const child = spawn(process.versions.bun ? "node" : process.execPath, ["--input-type=module", "-e", program, entry, method],
-      { stdio: ["pipe", "pipe", "pipe"] });
+      { stdio: ["pipe", "pipe", "pipe"], env: Object.fromEntries(
+        ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME"].flatMap((key) =>
+          process.env[key] ? [[key, process.env[key]!]] : [])) });
+    const timeout = setTimeout(() => child.kill("SIGKILL"), 30_000);
+    timeout.unref();
     let output = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => { output += chunk; if (output.length > 16_000_000) child.kill(); });
     child.stderr.resume();
     child.on("error", reject);
     child.on("close", (code) => {
+      clearTimeout(timeout);
       try {
         const value = JSON.parse(output) as { result: T; error?: boolean };
         if (code !== 0 || value.error) throw new Error("Falha na política durável da Engine");
@@ -114,14 +150,14 @@ export async function loadEngine(
     sqliteToolPolicySave: (...args) => policyCall("sqliteToolPolicySave", args),
     sqliteToolPolicyAuthorize: (...args) => policyCall("sqliteToolPolicyAuthorize", args),
     sqliteToolPolicyRecordApproval: (...args) => policyCall("sqliteToolPolicyRecordApproval", args),
-  }, resolved };
+  }, resolved: loaded.resolved };
 }
 
 /** Native runtime operations used by the channel host. */
-export type HostEngine = Pick<typeof import("@vectora/engine"),
+export type HostEngine = Pick<typeof import("./engine-contract.js"),
   | "chatContractVersion" | "chatStream" | "assembleTurn"
   | "runContractVersion" | "createRun" | "transitionRun"
-  | "toolContractVersion" | "toolPolicyContractVersion" | "toolResultContractVersion"
+  | "toolContractVersion" | "toolPolicyContractVersion" | "toolResultContractVersion" | "modelToolLoopContractVersion"
   | "toolChatDefinitions" | "validateToolResultOutput" | "toolResultToChatMessage"
   | "startModelToolLoop" | "acceptModelTurn" | "submitToolResult"
   | "recoverModelToolLoop" | "cancelModelToolLoop" | "reconcileToolResult"

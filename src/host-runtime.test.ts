@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, ChatRequest } from "@vectora/engine";
 import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
-import { loadEngine, type HostEngine } from "./engine-loader.js";
+import { loadHostEngine, type HostEngine } from "./engine-loader.js";
 import { HostRuntime } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 
@@ -24,12 +24,20 @@ describe("sessões locais", () => {
       expect(first.lease).toBeTruthy();
       expect(() => f.store.claimMessage({ ...who, id: "m1", text: "alterado" })).toThrow(/reutilizado/);
       expect(f.store.claimMessage({ ...who, id: "m1", text: "olá" }).lease).toBeUndefined();
-      expect(() => f.store.claimMessage({ ...who, id: "m2", text: "outro" })).toThrow(/pendente/);
+      expect(f.store.claimMessage({ ...who, id: "m2", text: "outro" }).turn.status).toBe("queued");
       expect(f.store.getTurn(JSON.stringify(["op", "memory", "bob", "one"]), first.turn.id)).toBeNull();
       f.store.release(first.session, first.lease!);
       expect(f.store.recover(who).map((t) => t.id)).toEqual([first.turn.id]);
       f.store.cancelRecovery(who, first.turn.id);
-      expect(f.store.claimMessage({ ...who, id: "m2", text: "outro" }).lease).toBeTruthy();
+      expect(f.store.claimQueued(first.session)?.turn.status).toBe("running");
+    } finally { f.close(); }
+  });
+  it("limita mensagens novas sem impedir a deduplicação", () => {
+    const f = fixture();
+    try {
+      f.store.claimMessage({ ...who, id: "one", text: "a" }, 1);
+      expect(f.store.claimMessage({ ...who, id: "one", text: "a" }, 1).lease).toBeUndefined();
+      expect(() => f.store.claimMessage({ ...who, id: "two", text: "b" }, 1)).toThrow(/Limite/);
     } finally { f.close(); }
   });
   it("recusa efeitos com lease liberado", () => {
@@ -46,7 +54,7 @@ describe("sessões locais", () => {
 // still run in the native Engine binding.
 describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nativo", () => {
   async function setup(responses: ChatEvent[][]) {
-    const { binding } = await loadEngine();
+    const { binding } = await loadHostEngine();
     let index = 0;
     const requests: ChatRequest[] = [];
     const engine: HostEngine = { ...binding, async *chatStream(_settings, request) {
@@ -76,7 +84,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
     const f = fixture();
     const t = await setup([done("não deve executar")]);
     try {
-      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
       await expect(runtime.receive({ ...who, operator: "outro", id: "m", text: "oi" })).rejects.toThrow(/Operador/);
       await expect(runtime.resume({ ...who, operator: "outro" })).rejects.toThrow(/Operador/);
       expect(t.requests).toHaveLength(0);
@@ -86,7 +94,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
   it("persiste aprovação, reinicia e executa uma única vez", async () => {
     const f = fixture();
     const t = await setup([note, done("Salvo")]);
-    const options = { operator: "op", baseUrl: "http://localhost/v1", model: "test" };
+    const options = { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" };
     try {
       const runtime = new HostRuntime(t.engine, f.store, t.channel, options);
       await runtime.receive({ ...who, id: "m1", text: "salve uma nota" });
@@ -118,7 +126,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
     ];
     const t = await setup([batch, done("feito")]);
     try {
-      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
       await runtime.receive({ ...who, id: "batch", text: "salve" });
       expect(t.approvals).toHaveLength(2);
       const first = t.approvals[0]!;
@@ -139,7 +147,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
     const t = await setup([note]);
     t.engine.submitToolResult = () => { throw new Error("interrupção simulada"); };
     try {
-      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
       await runtime.receive({ ...who, id: "crash", text: "salve" });
       const a = t.approvals[0]!;
       await expect(runtime.approve({ ...who, turnId: a.turnId, bindingDigest: a.digest, approved: true }))
@@ -159,7 +167,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
     const f = fixture();
     const t = await setup([note]);
     try {
-      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
       await runtime.receive({ ...who, id: "expired", text: "salve" });
       const a = t.approvals[0]!;
       f.store.db.prepare("UPDATE host_turns SET checkpoint=json_set(checkpoint, '$.policy.snapshot.expires_at_ms', 1) WHERE id=?").run(a.turnId);
@@ -176,7 +184,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
     };
     const controller = new AbortController();
     try {
-      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
       const running = runtime.receive({ ...who, id: "cancel", text: "oi" }, controller.signal);
       setTimeout(() => controller.abort(), 10);
       await running;
@@ -188,18 +196,49 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
     const f = fixture();
     const t = await setup([note]);
     try {
-      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
       await runtime.receive({ ...who, id: "m", text: "salve" });
       const a = t.approvals[0]!;
       await runtime.approve({ ...who, turnId: a.turnId, bindingDigest: a.digest, approved: false });
       expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(0);
     } finally { f.close(); }
   });
+  it("mantém a resposta na outbox se o canal falhar e reenvia sem chamar o modelo", async () => {
+    const f = fixture();
+    const t = await setup([done("Resposta")]);
+    try {
+      let fail = true;
+      const ids: string[] = [];
+      t.channel.send = async (_identity, text, id) => {
+        ids.push(id!);
+        if (fail) throw new Error("canal offline");
+        t.sent.push(text);
+      };
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
+      const message = { ...who, id: "retry", text: "oi" };
+      await expect(runtime.receive(message)).rejects.toThrow("canal offline");
+      fail = false;
+      await runtime.receive(message);
+      expect(t.requests).toHaveLength(1);
+      expect(t.sent).toEqual(["Resposta"]);
+      expect(ids[0]).toBe(ids[1]);
+    } finally { f.close(); }
+  });
+  it("encerra falha do provedor e libera a mensagem seguinte", async () => {
+    const f = fixture();
+    const t = await setup([]);
+    try {
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
+      await runtime.receive({ ...who, id: "fail", text: "oi" });
+      expect(t.sent[0]).toMatch(/provedor/);
+      expect(f.store.db.prepare("SELECT status FROM host_turns WHERE message_id='fail'").get()?.status).toBe("cancelled");
+    } finally { f.close(); }
+  });
   it("recupera histórico e não repete turno concluído", async () => {
     const f = fixture();
     const t = await setup([done("Olá"), done("Segundo")]);
     try {
-      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const runtime = new HostRuntime(t.engine, f.store, t.channel, { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
       await runtime.receive({ ...who, id: "1", text: "oi" });
       await runtime.receive({ ...who, id: "2", text: "mais" });
       expect(t.sent).toEqual(["Olá", "Segundo"]);

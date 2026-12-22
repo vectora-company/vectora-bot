@@ -1,11 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { ChatCompletion, ChatRequest, ToolContract, ToolResult } from "@vectora/engine";
+import type { ChatCompletion, ChatRequest, ToolContract, ToolResult } from "./engine-contract.js";
 import type { HostEngine } from "./engine-loader.js";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
 import { LEASE_MS, SessionStore, type Checkpoint } from "./session-store.js";
 import { executeHostTool, hostTools, hostToolName, providerToolName } from "./tools.js";
 
-export interface HostOptions { operator: string; baseUrl: string; model: string; apiKey?: string }
+export interface HostOptions {
+  operator: string; baseUrl: string; model: string; apiKey?: string;
+  approvalUsers?: readonly string[];
+  messagesPerMinute?: number;
+  persona?: string;
+}
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const operation = () => randomUUID();
 const assistantMessage = (c: ChatCompletion): ChatRequest["messages"][number] =>
@@ -30,6 +35,7 @@ export class HostRuntime {
   private readonly tools: ToolContract[];
   constructor(private readonly engine: HostEngine, private readonly store: SessionStore,
     private readonly channel: ChannelAdapter, private readonly options: HostOptions) {
+    if (options.persona && options.persona.length > 4096) throw new Error("Persona excede o limite");
     this.tools = hostTools(engine.toolContractVersion());
   }
   private assertOperator(identity: ChannelIdentity) {
@@ -38,11 +44,15 @@ export class HostRuntime {
   }
   async receive(message: ChannelMessage, signal?: AbortSignal): Promise<void> {
     this.assertOperator(message);
-    const claim = this.store.claimMessage(message);
-    if (!claim.lease) return;
-    const { session, lease, turn, history } = claim;
-    await this.withLease(session, lease, turn.id, async () => {
-      const id = turn.id;
+    await this.expireApprovals(message);
+    const claim = this.store.claimMessage(message, this.options.messagesPerMinute ?? 30);
+    if (claim.lease) await this.start(message, claim.session, claim.lease, claim.turn.id, claim.history, signal);
+    await this.pump(message, signal);
+  }
+
+  private async start(message: ChannelMessage, session: string, lease: string, id: string,
+    history: ChatRequest["messages"], signal?: AbortSignal) {
+    await this.withLease(session, lease, id, async () => {
       const run = this.engine.transitionRun(this.engine.createRun({
         contract_version: this.engine.runContractVersion(), run_id: id, turn_id: id,
         thread_id: digest(session), idempotency_key: digest(JSON.stringify([session, message.id])),
@@ -63,12 +73,39 @@ export class HostRuntime {
     });
   }
 
+  private async expireApprovals(identity: ChannelIdentity) {
+    for (const turn of this.store.pending(sessionKey(identity))) {
+      if ((turn.checkpoint?.policy.snapshot.expires_at_ms ?? Infinity) <= Date.now()) {
+        await this.approve({ ...identity, turnId: turn.id,
+          bindingDigest: turn.checkpoint!.policy.approval_requests[0]!.binding_digest, approved: false });
+      }
+    }
+  }
+
+  /** Deliver persisted responses and process queued messages in arrival order. */
+  private async pump(identity: ChannelIdentity, signal?: AbortSignal) {
+    const session = sessionKey(identity);
+    for (;;) {
+      for (const item of this.store.outbox(session)) {
+        await this.channel.send(identity, item.text, item.turn_id);
+        this.store.delivered(session, item.turn_id);
+      }
+      if (signal?.aborted) return;
+      const next = this.store.claimQueued(session);
+      if (!next) return;
+      this.assertOperator(next.message);
+      await this.start(next.message, session, next.lease, next.turn.id, next.history, signal);
+    }
+  }
+
   async resume(identity: ChannelIdentity): Promise<void> {
     this.assertOperator(identity);
     const session = sessionKey(identity);
+    await this.expireApprovals(identity);
     const interrupted = this.store.recover(identity);
     if (interrupted.length) throw new Error("Há turnos interrompidos para reconciliação manual: " +
       interrupted.map((turn) => turn.id).join(", "));
+    await this.pump(identity);
     for (const turn of this.store.pending(session)) {
       const cp = turn.checkpoint!;
       for (const request of cp.policy.approval_requests) {
@@ -108,6 +145,8 @@ export class HostRuntime {
 
   async approve(answer: ChannelApproval, signal?: AbortSignal): Promise<void> {
     this.assertOperator(answer);
+    if (!this.options.approvalUsers?.includes(answer.user) && answer.approved)
+      throw new Error("Usuário sem permissão para aprovar efeitos");
     const session = sessionKey(answer);
     const { lease, turn } = this.store.claimApproval(session, answer.turnId);
     await this.withLease(session, lease, turn.id, async () => {
@@ -117,8 +156,7 @@ export class HostRuntime {
       if (!answer.approved || (cp.policy.snapshot.expires_at_ms ?? Infinity) <= Date.now()) {
         cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
         cp.run = this.engine.transitionRun(cp.run, "cancelled");
-        this.store.save(session, lease, turn.id, "cancelled", cp);
-        await this.channel.send(answer, "Ação negada. Turno cancelado.");
+        this.store.save(session, lease, turn.id, "cancelled", cp, "Ação negada. Turno cancelado.");
         return;
       }
       this.store.save(session, lease, turn.id, "running", cp);
@@ -129,6 +167,7 @@ export class HostRuntime {
       cp.run = this.engine.transitionRun(cp.run, "running");
       await this.authorizeAndContinue(answer, session, lease, turn.id, cp, signal);
     }, true);
+    await this.pump(answer, signal);
   }
 
   private async authorizeAndContinue(identity: ChannelIdentity, session: string, lease: string,
@@ -138,6 +177,12 @@ export class HostRuntime {
       cp.run, cp.completion, this.tools, {}, operation(), Date.now());
     cp.policy = result.state;
     if (result.evaluation.status === "awaiting_approval") {
+      if (!this.options.approvalUsers?.includes(identity.user)) {
+        cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
+        cp.run = this.engine.transitionRun(cp.run, "cancelled");
+        this.store.save(session, lease, id, "cancelled", cp, "Ação não autorizada para este usuário.");
+        return;
+      }
       cp.run = this.engine.transitionRun(cp.run, "waiting_approval");
       this.store.save(session, lease, id, "approval", cp);
       for (const decision of result.evaluation.decisions) {
@@ -212,7 +257,8 @@ export class HostRuntime {
     const stream = this.engine.chatStream({ base_url: this.options.baseUrl,
       ...(this.options.apiKey ? { api_key: this.options.apiKey } : {}) }, {
       contract_version: this.engine.chatContractVersion(), model: this.options.model,
-      messages: providerMessages(cp.messages), tools: this.engine.toolChatDefinitions(this.tools)
+      messages: providerMessages(this.options.persona
+        ? [{ role: "system", content: this.options.persona }, ...cp.messages] : cp.messages), tools: this.engine.toolChatDefinitions(this.tools)
         .map((tool) => ({ ...tool, name: providerToolName(tool.name) })),
     })[Symbol.asyncIterator]();
     try {
@@ -220,13 +266,15 @@ export class HostRuntime {
         const next = await nextWithSignal(stream, signal);
         if (next.done) break;
         events.push(next.value);
+        if (next.value.type === "text_delta" && typeof next.value.text === "string")
+          await this.channel.preview?.(identity, id, next.value.text);
         if (events.length > 100_000) throw new Error("Stream excedeu o limite");
       }
     } catch (error) {
-      if (!signal?.aborted) throw error;
       cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
       cp.run = this.engine.transitionRun(cp.run, "cancelled");
-      this.store.save(session, lease, id, "cancelled", cp);
+      this.store.save(session, lease, id, "cancelled", cp,
+        signal?.aborted ? "Turno cancelado." : "O provedor não respondeu. Envie uma nova mensagem para tentar novamente.");
       return;
     } finally {
       const closing = stream.return?.(undefined).catch(() => {});
@@ -247,7 +295,6 @@ export class HostRuntime {
       cp.run = this.engine.transitionRun(this.engine.transitionRun(cp.run, "verifying"), "completed");
       cp.messages.push(assistantMessage(completion));
       this.store.save(session, lease, id, "completed", cp, completion.content);
-      await this.channel.send(identity, completion.content);
       return;
     }
     cp.completion = completion;

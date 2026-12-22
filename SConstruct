@@ -9,6 +9,7 @@ def run_command(command):
 env = Environment(tools=[])
 for name, command in {
     "check": "bun run check",
+    "lint": "bun run lint",
     "build": "bun run build",
     "test": "bun run test",
     "package": "bun run bot:package",
