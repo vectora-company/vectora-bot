@@ -9,6 +9,8 @@ export interface HostOptions {
   operator: string; baseUrl: string; model: string; apiKey?: string;
   approvalUsers?: readonly string[];
   messagesPerMinute?: number;
+  /** Teto de turnos por sessão em 24h; 0/ausente = sem teto diário. */
+  turnsPerDay?: number;
   persona?: string;
 }
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -45,7 +47,7 @@ export class HostRuntime {
   async receive(message: ChannelMessage, signal?: AbortSignal): Promise<void> {
     this.assertOperator(message);
     await this.expireApprovals(message);
-    const claim = this.store.claimMessage(message, this.options.messagesPerMinute ?? 30);
+    const claim = this.store.claimMessage(message, this.options.messagesPerMinute ?? 30, this.options.turnsPerDay ?? 0);
     if (claim.lease) await this.start(message, claim.session, claim.lease, claim.turn.id, claim.history, signal);
     await this.pump(message, signal);
   }
@@ -96,6 +98,32 @@ export class HostRuntime {
       this.assertOperator(next.message);
       await this.start(next.message, session, next.lease, next.turn.id, next.history, signal);
     }
+  }
+
+  /**
+   * Varredura temporal: expira aprovações vencidas e tenta entregar a
+   * outbox de todas as sessões do operador, sem depender de mensagem nova.
+   * Falha numa sessão não bloqueia as demais.
+   */
+  async sweep(): Promise<{ identities: number; failures: number }> {
+    let failures = 0;
+    const identities = this.store.listIdentities({ operator: this.options.operator });
+    for (const identity of identities) {
+      try {
+        await this.expireApprovals(identity);
+        await this.pump(identity);
+      } catch { failures += 1; }
+    }
+    return { identities: identities.length, failures };
+  }
+
+  /** Agenda a varredura temporal; devolve a função de parada. */
+  startSweep(intervalMs = 60_000): () => void {
+    if (!Number.isSafeInteger(intervalMs) || intervalMs < 1_000)
+      throw new Error("Intervalo de varredura inválido");
+    const timer = setInterval(() => { void this.sweep().catch(() => {}); }, intervalMs);
+    timer.unref();
+    return () => clearInterval(timer);
   }
 
   async resume(identity: ChannelIdentity): Promise<void> {
@@ -333,4 +361,14 @@ async function nextWithSignal<T>(iterator: AsyncIterator<T>, signal?: AbortSigna
     iterator.next().then((v) => { signal.removeEventListener("abort", abort); resolve(v); },
       (e: unknown) => { signal.removeEventListener("abort", abort); reject(e); });
   });
+}
+
+/** Orçamento diário do operador via ambiente; ausente = sem teto. */
+export function turnBudgetFromEnv(env: NodeJS.ProcessEnv): { turnsPerDay?: number } {
+  const raw = env.VECTORA_BOT_TURNS_PER_DAY?.trim();
+  if (!raw) return {};
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1)
+    throw new Error("VECTORA_BOT_TURNS_PER_DAY deve ser um inteiro positivo");
+  return { turnsPerDay: value };
 }

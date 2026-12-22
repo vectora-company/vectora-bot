@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatEvent, ChatRequest } from "@vectora/engine";
 import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
 import { loadHostEngine, type HostEngine } from "./engine-loader.js";
-import { HostRuntime } from "./host-runtime.js";
+import { HostRuntime, turnBudgetFromEnv } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 
 const who: ChannelIdentity = { operator: "op", channel: "memory", user: "alice", thread: "one" };
@@ -38,6 +38,40 @@ describe("sessões locais", () => {
       f.store.claimMessage({ ...who, id: "one", text: "a" }, 1);
       expect(f.store.claimMessage({ ...who, id: "one", text: "a" }, 1).lease).toBeUndefined();
       expect(() => f.store.claimMessage({ ...who, id: "two", text: "b" }, 1)).toThrow(/Limite/);
+    } finally { f.close(); }
+  });
+  it("aplica o orçamento diário de turnos por sessão", () => {
+    const f = fixture();
+    try {
+      f.store.claimMessage({ ...who, id: "one", text: "a" }, 30, 1);
+      expect(f.store.claimMessage({ ...who, id: "one", text: "a" }, 30, 1).lease).toBeUndefined();
+      expect(() => f.store.claimMessage({ ...who, id: "two", text: "b" }, 30, 1))
+        .toThrow(/Orçamento diário/);
+      expect(turnBudgetFromEnv({})).toEqual({});
+      expect(turnBudgetFromEnv({ VECTORA_BOT_TURNS_PER_DAY: "50" })).toEqual({ turnsPerDay: 50 });
+      expect(() => turnBudgetFromEnv({ VECTORA_BOT_TURNS_PER_DAY: "0" })).toThrow();
+    } finally { f.close(); }
+  });
+  it("varredura temporal entrega a outbox sem mensagem nova", async () => {
+    const f = fixture();
+    try {
+      const claim = f.store.claimMessage({ ...who, id: "m1", text: "olá" });
+      f.store.save(claim.session, claim.lease!, claim.turn.id, "cancelled", null, "resposta pendente");
+      f.store.release(claim.session, claim.lease!);
+      const sent: string[] = [];
+      const engine = { toolContractVersion: () => 1 } as unknown as HostEngine;
+      const channel: ChannelAdapter = {
+        async send(_who, text) { sent.push(text); },
+        async requestApproval() {},
+      };
+      const runtime = new HostRuntime(engine, f.store, channel,
+        { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      expect(await runtime.sweep()).toEqual({ identities: 1, failures: 0 });
+      expect(sent).toEqual(["resposta pendente"]);
+      expect(f.store.outbox(claim.session)).toEqual([]);
+      const stop = runtime.startSweep(60_000);
+      stop();
+      expect(() => runtime.startSweep(10)).toThrow();
     } finally { f.close(); }
   });
   it("recusa efeitos com lease liberado", () => {

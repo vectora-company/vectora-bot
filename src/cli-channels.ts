@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
 import { DiscordChannel } from "./discord-channel.js";
 import { loadHostEngine } from "./engine-loader.js";
-import { HostRuntime, type HostOptions } from "./host-runtime.js";
+import { HostRuntime, turnBudgetFromEnv, type HostOptions } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 import { SlackChannel } from "./slack-channel.js";
 
@@ -69,6 +69,7 @@ async function runChannel(
     model: config.VECTORA_ENGINE_MODEL,
     approvalUsers: allowedUsers,
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
+    ...turnBudgetFromEnv(env),
   };
   const runtime = new HostRuntime(binding, store, channel, options);
   channel.attach({
@@ -82,6 +83,7 @@ async function runChannel(
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   }
+  const stopSweep = runtime.startSweep();
   try {
     for (const identity of store.listIdentities({
       channel: channelName, operator: config.VECTORA_BOT_OPERATOR,
@@ -95,6 +97,7 @@ async function runChannel(
     }
     await channel.run(effectiveSignal);
   } finally {
+    stopSweep();
     if (!signal) {
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);

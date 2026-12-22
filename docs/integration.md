@@ -225,6 +225,28 @@ o binding compilado da plataforma embutido, instalável com
 build pronta por plataforma/arquitetura, sem o checkout irmão na máquina
 de destino.
 
+## Operação, orçamento e varredura
+
+- `VECTORA_BOT_TURNS_PER_DAY` (opcional, inteiro positivo): teto de turnos
+  por sessão em 24 horas, além do limite de 30 mensagens por minuto por
+  sessão. Sem a variável, não há teto diário. A deduplicação de mensagem
+  repetida não consome orçamento.
+- Os canais de conversa (Telegram, WhatsApp, Slack, Discord) rodam uma
+  varredura temporal a cada minuto: aprovações vencidas expiram e a outbox
+  pendente é entregue sem depender de mensagem nova. Falha numa sessão não
+  bloqueia as demais.
+- Saúde: `GET /healthz` no servidor de review e no painel; o painel mostra
+  sessões, turnos por estado, filas, inbox/outbox e aprovações pendentes
+  por canal.
+- Atualização: avance Bot e Engine juntos. A revisão compatível da Engine
+  é o `ENGINE_REV` da CI e do Dockerfile; ao atualizar, compile o binding
+  do checkout irmão e rode `vectora-bot engine` e `config-check` antes de
+  subir os canais. Rollback é voltar à revisão anterior do Bot com o pin
+  correspondente e restaurar o backup do SQLite se o schema tiver mudado.
+- Backup: o estado durável é o SQLite do operador (`VECTORA_BOT_DB_PATH`)
+  e, no WhatsApp, o diretório de sessão pareada. Faça backup com as
+  ferramentas do SQLite e trate os dois como segredo da instância.
+
 ## Contrato de review
 
 O corpo JSON versão 1 contém `version`, `installationId`, `repository`,
@@ -307,9 +329,9 @@ aprovação, isolamento, deduplicação e reinício.
 
 ## Canal WhatsApp direto
 
-O WhatsApp usa sessão pareada local do operador, sem relay. O transporte é o
-pacote opcional `@whiskeysockets/baileys`, instalado junto ao Bot; ele não é
-baixado nem executado na instalação do Bot.
+O WhatsApp usa sessão pareada local do operador, sem relay. O transporte é
+`@whiskeysockets/baileys`, dependência normal do Bot instalada com as
+demais; nenhum script de instalação do Bot baixa ou compila código.
 
 | Variável | Valor |
 | --- | --- |
