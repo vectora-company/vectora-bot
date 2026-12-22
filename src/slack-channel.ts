@@ -2,6 +2,7 @@
 // sem relay. App token abre o WebSocket; bot token usa a Web API.
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { deleteInboxRow, dueInboxRows, ensureInboxColumns, failInboxRow, resetInboxBackoff, startInboxRetry } from "./inbox.js";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
 import { sleep, textChunks } from "./channel-text.js";
 import type { ApprovalRequest } from "./engine-contract.js";
@@ -86,10 +87,16 @@ export class SlackChannel implements ChannelAdapter {
       CREATE TABLE IF NOT EXISTS slack_deliveries (
         delivery_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, message_ts TEXT,
         PRIMARY KEY(delivery_id, chunk_index));`);
+    ensureInboxColumns(options.store.db, "slack_inbox");
+    resetInboxBackoff(options.store.db, "slack_inbox");
     this.prune();
   }
 
-  attach(handlers: SlackHandlers): void { this.handlers = handlers; }
+  private stopInboxRetry: (() => void) | undefined;
+  attach(handlers: SlackHandlers): void {
+    this.handlers = handlers;
+    this.stopInboxRetry ??= startInboxRetry(() => this.dispatchPending());
+  }
   isAuthorizedIdentity(identity: ChannelIdentity): boolean {
     const [channel] = identity.thread.split(":");
     return this.authorized(identity.user, channel ?? "");
@@ -169,16 +176,21 @@ export class SlackChannel implements ChannelAdapter {
     const text = typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8");
     if (text.length > 1024 * 1024) throw new Error("frame grande demais");
     const envelope = envelopeSchema.parse(JSON.parse(text));
-    if (envelope.envelope_id) socket.send(JSON.stringify({ envelope_id: envelope.envelope_id }));
-    if (envelope.type === "hello") return;
-    if (envelope.type === "disconnect") { socket.close(1000, "reconnect"); return; }
-    if (!envelope.payload) return;
+    const ack = () => {
+      if (envelope.envelope_id) socket.send(JSON.stringify({ envelope_id: envelope.envelope_id }));
+    };
+    if (envelope.type === "hello") { ack(); return; }
+    if (envelope.type === "disconnect") { ack(); socket.close(1000, "reconnect"); return; }
+    if (!envelope.payload) { ack(); return; }
     const payload = envelope.payload;
     const authorization = (payload.authorizations as Array<{ user_id?: string }> | undefined)?.[0];
     if (authorization?.user_id) this.botUserId = authorization.user_id;
     const id = String(payload.event_id ?? envelope.envelope_id ?? "");
-    if (!id) return;
+    if (!id) { ack(); return; }
+    // Ack só depois de persistir na inbox: se o claim falhar, o Slack
+    // reentrega em vez de o evento se perder.
     this.claim(id, envelope.type, payload);
+    ack();
     this.dispatchPending();
   }
 
@@ -201,21 +213,33 @@ export class SlackChannel implements ChannelAdapter {
 
   dispatchPending(): void {
     if (!this.handlers) return;
-    const rows = this.options.store.db.prepare(
-      "SELECT id,event FROM slack_inbox ORDER BY created_at,id LIMIT 100",
-    ).all() as { id: string; event: string }[];
-    for (const row of rows) {
-      if (this.dispatching.has(row.id) || this.inFlight.size >= 4) continue;
-      this.dispatching.add(row.id);
-      const parsed = JSON.parse(row.event) as { type: string; payload: Record<string, unknown> };
+    const db = this.options.store.db;
+    for (const row of dueInboxRows(db, "slack_inbox", "id", this.now())) {
+      const id = String(row.key);
+      if (this.dispatching.has(id) || this.inFlight.size >= 4) continue;
+      let parsed: { type: string; payload: Record<string, unknown> };
+      try {
+        parsed = JSON.parse(row.event) as { type: string; payload: Record<string, unknown> };
+      } catch (error) {
+        if (failInboxRow(db, "slack_inbox", "id", id, this.now(), error))
+          this.log(`Slack: evento ${id} foi para a dead-letter da inbox`);
+        continue;
+      }
+      this.dispatching.add(id);
       const task = this.dispatch(parsed.type, parsed.payload);
       void task.then(
-        () => this.options.store.db.prepare("DELETE FROM slack_inbox WHERE id=?").run(row.id),
-        (error: unknown) => this.log(`Slack: evento segue na inbox para replay (${error instanceof Error ? error.message : "erro"})`),
-      ).finally(() => this.dispatching.delete(row.id));
+        () => deleteInboxRow(db, "slack_inbox", "id", id),
+        (error: unknown) => {
+          if (failInboxRow(db, "slack_inbox", "id", id, this.now(), error))
+            this.log(`Slack: evento ${id} foi para a dead-letter da inbox`);
+          else this.log(`Slack: evento segue na inbox para replay (${error instanceof Error ? error.message : "erro"})`);
+        },
+      ).finally(() => this.dispatching.delete(id));
     }
   }
   async drain(): Promise<void> {
+    this.stopInboxRetry?.();
+    this.stopInboxRetry = undefined;
     while (this.inFlight.size) await Promise.allSettled([...this.inFlight]);
   }
 
@@ -307,7 +331,7 @@ export class SlackChannel implements ChannelAdapter {
       .run(token, JSON.stringify(identity), turnId, request.binding_digest, identity.user,
         destination, this.now() + (this.options.approvalTtlMs ?? 300_000));
     const details = JSON.stringify({ tool: request.tool_name, arguments: argumentsValue }, null, 2) ?? "";
-    const chunks = textChunks(`Aprovar a execução?\n\n\`\`\`\n${details}\n\`\`\``, 3500);
+    const chunks = textChunks(`Aprovar a execução?\n\n\`\`\`\n${details}\n\`\`\``, 3000);
     for (const [index, chunk] of chunks.entries()) {
       const last = index === chunks.length - 1;
       await this.api("chat.postMessage", this.options.botToken, {
@@ -316,7 +340,7 @@ export class SlackChannel implements ChannelAdapter {
         ...(destinationThread ? { thread_ts: destinationThread } : {}),
         unfurl_links: false,
         ...(last ? { blocks: [
-          { type: "section", text: { type: "mrkdwn", text: chunk.slice(0, 3000) } },
+          { type: "section", text: { type: "mrkdwn", text: chunk } },
           { type: "actions", elements: [
             { type: "button", text: { type: "plain_text", text: "Aprovar" },
               style: "primary", action_id: "vectora_approve", value: `accept:${token}` },

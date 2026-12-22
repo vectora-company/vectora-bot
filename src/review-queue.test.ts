@@ -31,6 +31,21 @@ describe("durable review queue", () => {
     queue.finish(next.key, next.owner, "done");
     expect(queue.claim()).toBeNull();
   });
+  it("re-enqueue revive failed e claim respeita o teto de tentativas", () => {
+    const { db, queue, advance } = setup();
+    const key = queue.enqueue(input);
+    const job = queue.claim()!;
+    queue.finish(job.key, job.owner, "failed", 0, "terminal");
+    expect(queue.status(key)).toEqual({ status: "failed" });
+    expect(queue.enqueue({ ...input, deliveryId: "delivery-2" })).toBe(key);
+    expect(queue.status(key)).toEqual({ status: "pending" });
+    // Estoura as tentativas: claim não reivindica além do teto.
+    db.prepare("UPDATE vectora_bot_review_jobs SET attempts=8,state='pending',available_at=0").run();
+    expect(queue.claim()).toBeNull();
+    expect(queue.status(key)).toEqual({ status: "failed" });
+    advance(1000);
+    expect(queue.claim()).toBeNull();
+  });
   it("retries transient failures and completes after recovery", async () => {
     const { db, queue, advance } = setup();
     queue.enqueue(input);

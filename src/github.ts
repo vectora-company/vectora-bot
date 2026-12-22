@@ -1,6 +1,6 @@
 // GitHub operations use an installation-scoped client supplied by the host.
 import { z } from "zod";
-import { normalizeReviewResult, type ReviewFinding, type ReviewInput, type ReviewResult, type ReviewTarget } from "./review.js";
+import { normalizeReviewResult, TerminalReviewError, type ReviewFinding, type ReviewInput, type ReviewResult, type ReviewTarget } from "./review.js";
 
 export interface InstallationClient {
   /** Only GitHub API paths supplied by this module are passed here. */
@@ -292,6 +292,8 @@ export class GitHubReviews {
     const root = repositoryPath(input.repository);
     const pullPath = `${root}/pulls/${input.pullRequest}`;
     const current = await json(await client.request(pullPath), pullSchema, 256 * 1024);
+    if ((current.state && current.state !== "open") || current.merged)
+      throw new TerminalReviewError("Pull request closed");
     if (current.head.sha !== input.headSha) throw new Error("Pull request changed");
     const marker = `<!-- vectora-bot:${key} -->`;
 
@@ -316,7 +318,8 @@ export class GitHubReviews {
       ? `\n\n### Achados sem âncora válida no diff\n\n${unanchored.map((finding) =>
         `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}: ${finding.body}`).join("\n")}`
       : "";
-    const body = `${result.summary}${extra}\n\n${marker}`.slice(0, 65_000);
+    // Marcador de reconciliação nunca é truncado: reserva o espaço dele.
+    const body = `${`${result.summary}${extra}`.slice(0, 65_000 - marker.length - 2)}\n\n${marker}`;
     const normalized = normalizeReviewResult(result);
     const event = normalized.verdict === "approve"
       ? "APPROVE"
@@ -341,8 +344,9 @@ export class GitHubReviews {
       // A line can become invalid between diff fetch and publish. Preserve
       // the review by moving inline findings into the body and retrying once;
       // the marker makes a lost first response reconcilable on the next run.
-      const fallbackBody = `${body}\n\n### Achados inline não ancorados\n\n${inline.map((finding) =>
-        `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}: ${finding.body}`).join("\n")}`.slice(0, 65_000);
+      const fallbackText = `${result.summary}${extra}\n\n### Achados inline não ancorados\n\n${inline.map((finding) =>
+        `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}: ${finding.body}`).join("\n")}`;
+      const fallbackBody = `${fallbackText.slice(0, 65_000 - marker.length - 2)}\n\n${marker}`;
       response = await client.request(`${pullPath}/reviews`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

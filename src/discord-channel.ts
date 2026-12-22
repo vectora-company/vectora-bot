@@ -2,6 +2,7 @@
 // Heartbeat, resume, intents mínimos e REST para respostas/aprovações.
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { deleteInboxRow, dueInboxRows, ensureInboxColumns, failInboxRow, resetInboxBackoff, startInboxRetry } from "./inbox.js";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
 import { sleep, textChunks } from "./channel-text.js";
 import type { ApprovalRequest } from "./engine-contract.js";
@@ -88,10 +89,16 @@ export class DiscordChannel implements ChannelAdapter {
       CREATE TABLE IF NOT EXISTS discord_deliveries (
         delivery_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, message_id TEXT,
         PRIMARY KEY(delivery_id, chunk_index));`);
+    ensureInboxColumns(options.store.db, "discord_inbox");
+    resetInboxBackoff(options.store.db, "discord_inbox");
     this.prune();
   }
 
-  attach(handlers: DiscordHandlers): void { this.handlers = handlers; }
+  private stopInboxRetry: (() => void) | undefined;
+  attach(handlers: DiscordHandlers): void {
+    this.handlers = handlers;
+    this.stopInboxRetry ??= startInboxRetry(() => this.dispatchPending());
+  }
   isAuthorizedIdentity(identity: ChannelIdentity): boolean {
     const [channel, guild] = identity.thread.split(":");
     return this.authorized(identity.user, channel ?? "", guild || undefined);
@@ -276,21 +283,33 @@ export class DiscordChannel implements ChannelAdapter {
 
   dispatchPending(): void {
     if (!this.handlers) return;
-    const rows = this.options.store.db.prepare(
-      "SELECT id,event FROM discord_inbox ORDER BY created_at,id LIMIT 100",
-    ).all() as { id: string; event: string }[];
-    for (const row of rows) {
-      if (this.dispatching.has(row.id) || this.inFlight.size >= 4) continue;
-      this.dispatching.add(row.id);
-      const parsed = JSON.parse(row.event) as { type: string; payload: Record<string, unknown> };
+    const db = this.options.store.db;
+    for (const row of dueInboxRows(db, "discord_inbox", "id", this.now())) {
+      const id = String(row.key);
+      if (this.dispatching.has(id) || this.inFlight.size >= 4) continue;
+      let parsed: { type: string; payload: Record<string, unknown> };
+      try {
+        parsed = JSON.parse(row.event) as { type: string; payload: Record<string, unknown> };
+      } catch (error) {
+        if (failInboxRow(db, "discord_inbox", "id", id, this.now(), error))
+          this.log(`Discord: evento ${id} foi para a dead-letter da inbox`);
+        continue;
+      }
+      this.dispatching.add(id);
       const task = this.dispatch(parsed.type, parsed.payload);
       void task.then(
-        () => this.options.store.db.prepare("DELETE FROM discord_inbox WHERE id=?").run(row.id),
-        (error: unknown) => this.log(`Discord: evento segue na inbox para replay (${error instanceof Error ? error.message : "erro"})`),
-      ).finally(() => this.dispatching.delete(row.id));
+        () => deleteInboxRow(db, "discord_inbox", "id", id),
+        (error: unknown) => {
+          if (failInboxRow(db, "discord_inbox", "id", id, this.now(), error))
+            this.log(`Discord: evento ${id} foi para a dead-letter da inbox`);
+          else this.log(`Discord: evento segue na inbox para replay (${error instanceof Error ? error.message : "erro"})`);
+        },
+      ).finally(() => this.dispatching.delete(id));
     }
   }
   async drain(): Promise<void> {
+    this.stopInboxRetry?.();
+    this.stopInboxRetry = undefined;
     while (this.inFlight.size) await Promise.allSettled([...this.inFlight]);
   }
 
