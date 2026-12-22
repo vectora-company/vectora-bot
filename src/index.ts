@@ -18,3 +18,4 @@ export * from "./telegram-api.js";
 export * from "./telegram-updates.js";
 export * from "./telegram-render.js";
 export * from "./telegram-channel.js";
+export * from "./whatsapp-channel.js";
