@@ -1,4 +1,0 @@
-* text=auto eol=lf
-*.ico binary
-patches/*.patch -whitespace
-vendor/remote-desktop/patches/*.patch -whitespace
