@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { engineSetupHint, readEnginePin, resolveEngine, type ResolvedEngine } from "./engine-path.js";
+import { ENGINE_CHAT_CONTRACT_VERSION, engineSetupHint, resolveEngine, type ResolvedEngine } from "./engine-path.js";
 
 /**
  * The slice of the Engine TypeScript binding the Bot actually uses, declared
@@ -64,12 +64,12 @@ export async function loadEngine(
   if (typeof binding.chatStream !== "function" || typeof binding.chatContractVersion !== "function") {
     throw new Error(
       `Engine binding at ${resolved.bindingDir} does not expose chatStream/chatContractVersion. ` +
-        "Run `vectora-bot setup-engine` to rebuild the pinned Engine revision.",
+        "Rebuild the binding in the sibling Engine checkout (../engine/bindings/typescript).",
     );
   }
-  const expected = readEnginePin(root).chatContractVersion;
+  const expected = ENGINE_CHAT_CONTRACT_VERSION;
   if (binding.chatContractVersion() !== expected) {
-    throw new Error("Engine chat contract does not match engine.json. Rebuild the pinned Engine.");
+    throw new Error("Engine chat contract version mismatch. Rebuild the sibling Engine checkout.");
   }
   return { binding: binding as EngineBinding, resolved };
 }
@@ -87,7 +87,7 @@ export function validateHostVersions(binding: Partial<HostEngine>): void {
   for (const [name, expected] of Object.entries(HOST_CONTRACT_VERSIONS)) {
     const version = binding[name as keyof typeof HOST_CONTRACT_VERSIONS];
     if (typeof version !== "function" || version() !== expected) {
-      throw new Error(`Contrato da Engine incompatível: ${name}. Reconstrua a revisão fixada.`);
+      throw new Error(`Contrato da Engine incompatível: ${name}. Reconstrua o checkout irmão da Engine.`);
     }
   }
 }
@@ -104,7 +104,7 @@ export async function loadHostEngine(env: NodeJS.ProcessEnv = process.env, root?
     "cancelModelToolLoop", "reconcileToolResult", "sqliteToolPolicySave", "sqliteToolPolicyAuthorize",
     "sqliteToolPolicyRecordApproval"] as const;
   if (required.some((name) => typeof host[name] !== "function")) {
-    throw new Error("Engine binding lacks the host runtime contract. Rebuild the pinned Engine.");
+    throw new Error("Engine binding lacks the host runtime contract. Rebuild the sibling Engine checkout.");
   }
   validateHostVersions(host);
   const bindingHost = host as HostEngine;

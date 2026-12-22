@@ -12,6 +12,15 @@ concurrency:
   group: vectora-bot-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# The Bot consumes the Engine from the sibling checkout ../engine, the same
+# mechanism as the Vectora desktop. CI reproduces that layout and pins the
+# compatible Engine revision below. Owner: Bruno Soares. Update the SHA
+# (here and in the Dockerfile) when Engine main contains the host contract
+# and passes binding and runtime conformance tests; rollback is redeploying
+# the previous Bot revision with its matching Engine pin.
+env:
+  ENGINE_REV: f63c65ee24cc6c4b04f433e2292a94a8cc640b28
+
 jobs:
   bot:
     runs-on: ubuntu-24.04
@@ -23,15 +32,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: vectora-bot
-      - name: Resolve pinned Engine revision
-        id: engine
-        run: |
-          revision="$(jq -er .revision vectora-bot/engine.json)"
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: vectora-company/engine
-          ref: ${{ steps.engine.outputs.revision }}
+          ref: ${{ env.ENGINE_REV }}
           path: engine
       - uses: actions/setup-node@v4
         with:
@@ -76,15 +80,13 @@ jobs:
           bun run build
           node dist/cli.js --version
           node dist/cli.js engine
-      - name: Verify isolated global package
+      - name: Verify package contents carry no install scripts
         working-directory: vectora-bot
         run: |
           package="$(npm pack --ignore-scripts --silent)"
-          prefix="$(mktemp -d)"
-          npm install --global --prefix "$prefix" --ignore-scripts "$PWD/$package"
-          cd "$prefix"
-          VECTORA_ENGINE_PATH="$GITHUB_WORKSPACE/engine" "$prefix/bin/vectora-bot" engine
-          rm -rf "$prefix"
+          tar -tzf "$package" | tee /tmp/package-contents.txt
+          ! grep -E 'postinstall|engine\.json' /tmp/package-contents.txt
+          rm -f "$package"
       - name: Package standalone server
         working-directory: vectora-bot
         run: |

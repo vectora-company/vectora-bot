@@ -107,12 +107,13 @@ painel. Quem conversa com o Bot conversa nos canais.
 
 ## Distribuição e a Engine
 
-O Bot é instalado globalmente e, enquanto a Engine não for publicada no
-Cargo/npm, o `postinstall` clona a revisão fixada em `engine.json` para o
-diretório de dados do usuário e compila o binding TypeScript lá. Em
-desenvolvimento, o binding vem do checkout irmão `../engine`. Quando a
-Engine for publicada, `@vectora/engine` vira dependência normal de registry
-e o postinstall deixa de existir. Detalhes em
+O Bot consome a Engine como biblioteca do checkout irmão `../engine`, o
+mesmo mecanismo do Vectora desktop: dependência por caminho
+(`file:../engine/bindings/typescript`), sem clonar nem compilar nada na
+instalação. A CI reproduz esse layout e fixa a revisão compatível da
+Engine; o pacote standalone e a imagem Docker embutem o binding compilado
+da plataforma. Quando a Engine for publicada no Cargo/npm,
+`@vectora/engine` vira dependência normal de registry. Detalhes em
 [integration.md](integration.md).
 
 ## Origem e fases de recuperação

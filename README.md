@@ -35,38 +35,43 @@ bot estão em [docs/architecture.md](docs/architecture.md).
 
 ## Instalação
 
-Pré-requisitos: Node.js 24+, Git e a toolchain Rust 1.95+ (via
-[rustup](https://rustup.rs)). A Engine ainda não foi publicada no Cargo/npm,
-então, temporariamente, o `postinstall` do Bot clona a revisão fixada da
-Engine (ver [engine.json](engine.json)) para o diretório de dados do usuário
-e compila o binding nativo lá:
+Pré-requisitos: Node.js 24+, Git, Rust/Cargo 1.95+ (via
+[rustup](https://rustup.rs)) e `protoc` para compilar o binding da Engine.
+A Engine ainda não foi publicada no Cargo/npm, então o Bot a consome como
+biblioteca do checkout irmão `../engine`, o mesmo mecanismo do Vectora
+desktop. Mantenha os dois repositórios lado a lado:
 
-- Linux: `$XDG_DATA_HOME/vectora-bot/engine` (`~/.local/share/...`)
-- macOS: `~/Library/Application Support/vectora-bot/engine`
-- Windows: `%LOCALAPPDATA%\vectora-bot\engine`
-
-Instale o Bot globalmente a partir do Git (enquanto o pacote não está no npm):
-
-```bash
-npm install -g git+https://github.com/vectora-company/vectora-bot.git
-vectora-bot --help
+```text
+workspace/
+  engine/
+  vectora-bot/
 ```
 
-O clone da Engine usa as suas credenciais Git, o que também funciona enquanto
-o repositório da Engine for privado. Se a instalação usar `--ignore-scripts`,
-ou se algum pré-requisito faltar, rode depois:
-
 ```bash
-vectora-bot setup-engine   # clona/atualiza e compila a Engine fixada
-vectora-bot engine         # mostra onde a Engine foi resolvida
+git clone https://github.com/vectora-company/engine.git
+git clone https://github.com/vectora-company/vectora-bot.git
+
+# compilar o binding da Engine uma vez
+npm --prefix engine/bindings/typescript install --ignore-scripts
+npm --prefix engine/bindings/typescript run build
+
+cd vectora-bot
+bun install --ignore-scripts
+bun run build
+node dist/cli.js engine   # mostra onde a Engine foi resolvida
 ```
 
-A revisão e a versão do contrato são mantidas em `engine.json`. O instalador
-recusa checkouts alterados ou com origem diferente e o runtime verifica a
-preparação antes de usá-la. Pacotes standalone priorizam o binding incluído.
+A dependência é declarada por caminho (`file:../engine/bindings/typescript`)
+no `package.json`. A instalação do Bot não clona nem compila nada: sem o
+checkout irmão, o Bot falha com um erro dizendo onde clonar a Engine e como
+compilar o binding, ou você aponta `VECTORA_ENGINE_PATH` para um checkout
+existente. A revisão compatível da Engine é fixada na CI e no Dockerfile;
+Bruno Soares é o dono de atualizar esse SHA quando a main da Engine passar
+nos testes de conformidade. Pacotes standalone e a imagem Docker embutem o
+binding compilado e não exigem o irmão na máquina de destino.
 
 Quando a Engine for publicada no Cargo/npm, `@vectora/engine` vira uma
-dependência normal de registry e o postinstall deixa de existir.
+dependência normal de registry.
 
 ## Estado atual
 
@@ -93,8 +98,8 @@ Kubernetes, overrides da Engine e modo hospedado opcional — está em
 
 ## Desenvolvimento
 
-Mantenha os checkouts lado a lado; em desenvolvimento o Bot usa o binding do
-checkout irmão `../engine` (o postinstall é pulado em checkout de código):
+Mantenha os checkouts lado a lado; o Bot usa o binding do checkout irmão
+`../engine` em desenvolvimento e em produção a partir do código-fonte:
 
 ```text
 workspace/
@@ -115,18 +120,16 @@ bun run dev     # servidor a partir do código-fonte
 ## Estrutura
 
 - `src/cli.ts` — comandos: `serve`, `config-check`, `identity`, `engine`,
-  `setup-engine`, `chat`, `--help`, `--version`.
+  `chat`, `--help`, `--version`.
 - `src/webhook.ts` — rotas HTTP: `POST /webhooks/github`, `POST /v1/reviews`,
   `GET /v1/reviews/{key}`, `GET /healthz`.
 - `src/review-queue.ts` e `src/review-store.ts` — fila durável e leases em SQLite.
 - `src/github.ts` e `src/github-app.ts` — GitHub App, allowlist e publicação.
 - `src/engine-review.ts` — review direto sobre o `chatStream` da Engine.
 - `src/engine-path.ts` e `src/engine-loader.ts` — resolução e carregamento do
-  binding da Engine (override, checkout irmão, Engine do postinstall).
+  binding da Engine (override, checkout irmão `../engine`, binding empacotado).
 - `src/config.ts` — configuração do operador via ambiente.
 - `src/services-identity.ts` — validação opcional de conta no modo hospedado.
-- `scripts/postinstall.mjs` — prepara a Engine na instalação global.
-- `engine.json` — revisão fixada da Engine consumida pelo Bot.
 
 O modo hospedado é opcional e só valida conta/assinatura no Services antes de
 acessar ou publicar reviews. O padrão é self-hosted, sem conta no Services.
@@ -154,12 +157,13 @@ A persona pode ser definida em `HostOptions.persona`.
 
 ## Revisão da Engine
 
-O SHA em `engine.json` fixa o código executado. A referência temporária indicada
-em `pinPolicy` mantém o objeto disponível durante a revisão do contrato. Bruno
-Soares é responsável por substituí-lo quando a Engine estiver na main e os testes
-de conformidade dos bindings e do runtime passarem. Para rollback, reinstale a
-revisão anterior do Bot com o pin correspondente. O contrato de chat permanece
-na versão 1 enquanto a versão inicial está em desenvolvimento.
+A revisão compatível da Engine é o SHA `ENGINE_REV` fixado na CI
+(`.github/workflows/ci.yml`) e no Dockerfile, atualizado junto nos dois
+lugares. Bruno Soares é o responsável por substituí-lo quando a Engine
+estiver na main e os testes de conformidade dos bindings e do runtime
+passarem. Para rollback, use a revisão anterior do Bot com o pin
+correspondente. O contrato de chat permanece na versão 1 enquanto a versão
+inicial está em desenvolvimento.
 
 ## Identidade visual
 

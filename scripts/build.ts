@@ -19,8 +19,9 @@ declare const Bun: {
 };
 
 // Produce a standalone Node package with this platform's compiled Engine
-// binding bundled in. The normal global install does not need this: its
-// postinstall clones and builds the Engine on the operator's machine.
+// binding bundled in, taken from the sibling Engine checkout (../engine).
+// The normal install consumes that sibling checkout directly and never
+// clones or builds anything at install time.
 const engine = resolveEngine();
 if (!engine || !engine.built) throw new Error(engineSetupHint(engine));
 const bindingDir = engine.bindingDir;
@@ -59,7 +60,6 @@ const license = [join(engine.root, "LICENSE"), join(dirname(dirname(realpathSync
   .find((path) => existsSync(path));
 if (!license) throw new Error("Engine license not found.");
 await cp(license, join(bundled, "LICENSE"));
-await cp("engine.json", join(output, "engine.json"));
 await writeFile(join(output, "package.json"), JSON.stringify({
   name: botPackage.name, version: botPackage.version, type: "module",
   description: botPackage.description, license: botPackage.license,

@@ -8,10 +8,12 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
 ENV PATH="/root/.cargo/bin:${PATH}"
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /workspace
-COPY engine.json /workspace/engine.json
-RUN ENGINE_REV="$(node -p "require('/workspace/engine.json').revision")" \
-    && ENGINE_REPO="$(node -p "require('/workspace/engine.json').repository")" \
-    && git init engine && cd engine && git remote add origin "${ENGINE_REPO}" \
+# Sibling Engine checkout, pinned like CI. Owner: Bruno Soares; update this
+# SHA together with ENGINE_REV in .github/workflows/ci.yml when Engine main
+# passes binding and runtime conformance tests.
+ARG ENGINE_REV=f63c65ee24cc6c4b04f433e2292a94a8cc640b28
+ARG ENGINE_REPO=https://github.com/vectora-company/engine.git
+RUN git init engine && cd engine && git remote add origin "${ENGINE_REPO}" \
     && git fetch --depth 1 origin "${ENGINE_REV}" && git checkout --detach FETCH_HEAD
 RUN npm --prefix engine/bindings/typescript install --ignore-scripts --no-audit --no-fund --package-lock=false \
     && npm --prefix engine/bindings/typescript run build

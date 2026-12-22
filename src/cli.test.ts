@@ -20,7 +20,8 @@ describe("CLI", () => {
   it("prints help and version", async () => {
     const help = capture();
     expect(await main(["--help"], {}, help.io)).toBe(0);
-    expect(help.lines.join("\n")).toContain("setup-engine");
+    expect(help.lines.join("\n")).toContain("vectora-bot engine");
+    expect(help.lines.join("\n")).not.toContain("setup-engine");
     const version = capture();
     expect(await main(["--version"], {}, version.io)).toBe(0);
     expect(version.lines).toEqual([VERSION]);
