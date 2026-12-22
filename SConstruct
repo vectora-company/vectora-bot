@@ -10,7 +10,7 @@ from scripts.scons_tasks import HELP, TASKS, execute_task
 
 AddOption("--latest", dest="latest", action="store_true", default=False,
           help="Atualiza dependências inclusive versões principais")
-AddOption("--command", dest="bot_command", default="serve",
+AddOption("--command", dest="bot_command", default=None,
           help="Comando do Bot para dev/start, por exemplo --command=chat")
 
 

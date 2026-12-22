@@ -133,11 +133,17 @@ bun install --ignore-scripts
 scons           # mostra as tarefas disponíveis
 scons install   # instala dependências pelo bun.lock
 scons build     # compila o CLI em dist/
-scons dev       # inicia o servidor pelo código-fonte
+scons dev       # inicia o painel local de configuração pelo código-fonte
 scons dev --command=chat  # inicia o chat local
+scons dev --command=serve # inicia o servidor GitHub após configurar o ambiente
 scons check     # lint, tipos e testes
 scons package   # gera o pacote independente
 ```
+
+O painel local não exige credenciais do GitHub para abrir. A URL e o token
+temporário aparecem no terminal. `scons start` inicia `serve` por padrão e
+exige a configuração do GitHub e do provedor descrita em `docs/integration.md`.
+Para o chat, configure também o modelo e a URL do provedor.
 
 ## Estrutura
 

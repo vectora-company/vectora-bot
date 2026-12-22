@@ -11,7 +11,7 @@ HELP = """Vectora Bot — tarefas disponíveis
   scons                 exibe esta ajuda
   scons install         instala dependências com bun.lock
   scons build           compila o CLI TypeScript em dist/
-  scons dev             inicia o Bot pelo código-fonte
+  scons dev             inicia o painel local pelo código-fonte
   scons start           inicia o CLI compilado com Node
   scons lint            verifica a formatação e regras do projeto
   scons typecheck       verifica os tipos TypeScript
@@ -27,6 +27,7 @@ HELP = """Vectora Bot — tarefas disponíveis
 Use --command=chat (ou serve, telegram, whatsapp, slack, discord, panel)
 com dev/start para escolher o comando do Bot. A Engine é resolvida pelo
 checkout irmão ../engine ou por VECTORA_ENGINE_PATH.
+O padrão de dev é panel; o de start é serve (exige configuração GitHub).
 """
 
 SCRIPTS = {
@@ -45,7 +46,7 @@ BOT_COMMANDS = frozenset(("serve", "chat", "telegram", "whatsapp", "slack",
                           "discord", "panel", "engine", "config-check", "identity"))
 
 
-def commands_for(name, *, latest=False, bot_command="serve"):
+def commands_for(name, *, latest=False, bot_command=None):
     """Retorna comandos sem passar pelo shell."""
     if name == "tests":
         name = "test"
@@ -56,6 +57,8 @@ def commands_for(name, *, latest=False, bot_command="serve"):
     if name == "update":
         return [("bun", "update", *(("--latest",) if latest else ()))]
     if name in ("dev", "start"):
+        if bot_command is None:
+            bot_command = "panel" if name == "dev" else "serve"
         if bot_command not in BOT_COMMANDS:
             raise ValueError(f"Comando do Bot desconhecido: {bot_command}")
         if name == "dev":
@@ -67,7 +70,7 @@ def commands_for(name, *, latest=False, bot_command="serve"):
     return []
 
 
-def execute_task(name, root, *, latest=False, bot_command="serve"):
+def execute_task(name, root, *, latest=False, bot_command=None):
     if name == "help":
         print(HELP)
         return 0

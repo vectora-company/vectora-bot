@@ -20,6 +20,8 @@ class SconsTasksTest(unittest.TestCase):
         self.assertEqual(commands_for("update", latest=True), [("bun", "update", "--latest")])
 
     def test_dev_and_start_forward_bot_command(self):
+        self.assertEqual(commands_for("dev"), [("bun", "src/cli.ts", "panel")])
+        self.assertEqual(commands_for("dev", bot_command="serve"), [("bun", "src/cli.ts", "serve")])
         self.assertEqual(commands_for("dev", bot_command="chat"), [("bun", "src/cli.ts", "chat")])
         self.assertEqual(commands_for("start"), [("node", "dist/cli.js", "serve")])
         with self.assertRaises(ValueError):
