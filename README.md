@@ -1,5 +1,9 @@
 # Vectora Bot
 
+<p align="center"><img src="assets/banner.svg" alt="Vectora Bot — agente self-hosted nos seus canais, com o seu modelo" width="100%"></p>
+
+<p align="center"><strong>Agente de IA self-hosted para GitHub, WhatsApp, Slack, Discord e Telegram.</strong><br>Seu modelo, suas credenciais, sua infraestrutura — sem LLM opaco e sem relay de terceiros.</p>
+
 Um agente **self-hosted**, com **o modelo que você escolher**, que roda nos
 canais onde você já está: GitHub, WhatsApp, Slack, Discord e outros.
 
@@ -156,3 +160,7 @@ Soares é responsável por substituí-lo quando a Engine estiver na main e os te
 de conformidade dos bindings e do runtime passarem. Para rollback, reinstale a
 revisão anterior do Bot com o pin correspondente. O contrato de chat permanece
 na versão 1 enquanto a versão inicial está em desenvolvimento.
+
+## Identidade visual
+
+A logo e o banner acima são provisórios e vieram do repositório `documentation`; veja [assets/README.md](assets/README.md). A documentação pública fica em <https://docs.vectora.company/pt/vectora-bot/>.
