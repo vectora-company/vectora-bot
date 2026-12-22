@@ -71,6 +71,7 @@ export class TelegramChannel implements ChannelAdapter {
   /** Serializa por sessão; sessões distintas rodam em paralelo com teto. */
   private readonly chains = new Map<string, Promise<void>>();
   private readonly inFlight = new Set<Promise<void>>();
+  private readonly dispatching = new Set<number>();
 
   constructor(private readonly options: TelegramChannelOptions) {
     if (!options.allowedUsers.length) throw new Error("Allowlist de usuários do Telegram vazia");
@@ -96,7 +97,10 @@ export class TelegramChannel implements ChannelAdapter {
         message_id INTEGER, text TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER);
       CREATE TABLE IF NOT EXISTS telegram_deliveries (
         delivery_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, chat_id TEXT NOT NULL,
-        message_id INTEGER NOT NULL, PRIMARY KEY(delivery_id, chunk_index));`);
+        message_id INTEGER NOT NULL, PRIMARY KEY(delivery_id, chunk_index));
+      CREATE TABLE IF NOT EXISTS telegram_inbox (
+        update_id INTEGER PRIMARY KEY, event TEXT NOT NULL, created_at INTEGER NOT NULL);`);
+    this.prune();
   }
 
   attach(handlers: TelegramHandlers): void {
@@ -110,6 +114,11 @@ export class TelegramChannel implements ChannelAdapter {
       user: message.userId,
       thread: `${message.chatId}:${message.threadKey}`,
     };
+  }
+
+  /** Identidade persistida ainda autorizada pela allowlist atual (resume). */
+  isAuthorizedIdentity(identity: ChannelIdentity): boolean {
+    return this.authorized(identity.user, telegramPlacement(identity.thread).chatId);
   }
 
   private authorized(userId: string, chatId: string): boolean {
@@ -142,7 +151,16 @@ export class TelegramChannel implements ChannelAdapter {
     const token = randomBytes(18).toString("base64url");
     const details = (JSON.stringify({ tool: request.tool_name, arguments: argumentsValue }, null, 2) ?? "")
       .replaceAll("```", "`` `");
-    const text = `Aprovar a execução?\n\n\`\`\`\n${details.slice(0, 3_000)}\n\`\`\``;
+    // Sem truncamento cego: os argumentos inteiros vão em chunks e os
+    // botões só aparecem no último, depois de tudo que será aprovado.
+    const text = `Aprovar a execução?\n\n\`\`\`\n${details}\n\`\`\``;
+    const chunks = telegramChunks(text);
+    // Detalhe de aprovação não cai em grupo qualquer: sem allowlist de
+    // chats explícita cobrindo este grupo, a solicitação vai para a DM
+    // de quem pediu. Grupo explicitamente autorizado recebe no grupo.
+    const isGroup = chatId.startsWith("-");
+    const destinationChatId = isGroup && !this.allowedChats.has(chatId) ? identity.user : chatId;
+    const destinationThreadId = destinationChatId === chatId ? messageThreadId : undefined;
     const db = this.options.store.db;
     db.prepare(
       "DELETE FROM telegram_approvals WHERE turn_id=? AND binding_digest=? AND used_at IS NULL",
@@ -150,23 +168,27 @@ export class TelegramChannel implements ChannelAdapter {
     db.prepare(
       `INSERT INTO telegram_approvals(token,identity,turn_id,binding_digest,user_id,chat_id,text,expires_at)
        VALUES (?,?,?,?,?,?,?,?)`,
-    ).run(token, JSON.stringify(identity), turnId, request.binding_digest, identity.user, chatId, text,
-      this.now() + this.approvalTtlMs);
-    const sent = await this.apiSend({
-      chat_id: Number(chatId),
-      text: telegramHtml(text),
-      parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
-      ...(messageThreadId ? { message_thread_id: messageThreadId } : {}),
-      reply_markup: {
-        inline_keyboard: [[
-          { text: "Aprovar", callback_data: `${TELEGRAM_CALLBACK_PREFIXES.accept}${token}` },
-          { text: "Recusar", callback_data: `${TELEGRAM_CALLBACK_PREFIXES.decline}${token}` },
-        ]],
-      },
-    }, text);
-    db.prepare("UPDATE telegram_approvals SET message_id=? WHERE token=?").run(sent.message_id, token);
-    this.rememberThread(chatId, sent.message_id, identity.thread);
+    ).run(token, JSON.stringify(identity), turnId, request.binding_digest, identity.user,
+      destinationChatId, chunks.at(-1)!, this.now() + this.approvalTtlMs);
+    let sent: { message_id: number } | undefined;
+    for (const [index, chunk] of chunks.entries()) {
+      const last = index === chunks.length - 1;
+      sent = await this.apiSend({
+        chat_id: Number(destinationChatId),
+        text: telegramHtml(chunk),
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+        ...(destinationThreadId ? { message_thread_id: destinationThreadId } : {}),
+        ...(last ? { reply_markup: {
+          inline_keyboard: [[
+            { text: "Aprovar", callback_data: `${TELEGRAM_CALLBACK_PREFIXES.accept}${token}` },
+            { text: "Recusar", callback_data: `${TELEGRAM_CALLBACK_PREFIXES.decline}${token}` },
+          ]],
+        } } : {}),
+      }, chunk);
+      this.rememberThread(destinationChatId, sent.message_id, identity.thread);
+    }
+    db.prepare("UPDATE telegram_approvals SET message_id=? WHERE token=?").run(sent!.message_id, token);
   }
 
   /** Edita uma mensagem já enviada (ex.: retirar botões). */
@@ -248,6 +270,9 @@ export class TelegramChannel implements ChannelAdapter {
    * updates novos foram reivindicados. */
   async pollOnce(signal?: AbortSignal): Promise<number> {
     if (!this.handlers) throw new Error("Telegram sem handlers anexados");
+    // Replay primeiro: update gravado na inbox e não concluído (crash,
+    // restart ou falha do host) é redespachado antes de buscar novos.
+    this.dispatchPending();
     const updates = await this.options.api.getUpdates(this.offset(), this.pollTimeoutSeconds, signal);
     let claimed = 0;
     for (const raw of updates) {
@@ -259,15 +284,42 @@ export class TelegramChannel implements ChannelAdapter {
       if (!event) continue;
       const updateId = event.type === "message" ? event.message.updateId
         : event.type === "callback" ? event.callback.updateId : event.updateId;
-      // Claim antes do dispatch: offset e dedup persistem juntos, então
-      // replay após reinício não reexecuta turno nem aprovação.
-      if (!this.claimUpdate(updateId)) continue;
+      // Inbox durável antes do offset: claim, evento e offset persistem
+      // na mesma transação; o dispatch só acontece depois, a partir da
+      // inbox. Crash entre claim e dispatch não perde a mensagem.
+      const payload = event.type === "ignored" ? undefined : JSON.stringify(event);
+      if (!this.claimUpdate(updateId, payload)) continue;
       claimed++;
-      if (event.type === "message") this.dispatchMessage(event.message);
-      else if (event.type === "callback") this.dispatchCallback(event.callback);
       if (this.inFlight.size >= this.maxConcurrent) await Promise.race(this.inFlight);
     }
+    this.dispatchPending();
     return claimed;
+  }
+
+  /** Despacha updates pendentes da inbox; concluir remove a linha,
+   * falhar mantém para replay na próxima rodada ou no restart. */
+  private dispatchPending(): void {
+    const rows = this.options.store.db.prepare(
+      "SELECT update_id, event FROM telegram_inbox ORDER BY update_id",
+    ).all() as { update_id: number; event: string }[];
+    for (const row of rows) {
+      if (this.dispatching.has(row.update_id)) continue;
+      const event = JSON.parse(row.event) as
+        | { type: "message"; message: TelegramInboundMessage }
+        | { type: "callback"; callback: TelegramCallback };
+      this.dispatching.add(row.update_id);
+      const task = event.type === "message"
+        ? this.dispatchMessage(event.message)
+        : this.dispatchCallback(event.callback);
+      void task.then(
+        () => {
+          this.options.store.db.prepare("DELETE FROM telegram_inbox WHERE update_id=?").run(row.update_id);
+        },
+        (error: unknown) => {
+          this.log(`Telegram: update ${row.update_id} segue na inbox para replay (${error instanceof Error ? error.message : "erro"})`);
+        },
+      ).finally(() => this.dispatching.delete(row.update_id));
+    }
   }
 
   /** Espera os turnos despachados terminarem (encerramento e testes). */
@@ -275,8 +327,8 @@ export class TelegramChannel implements ChannelAdapter {
     while (this.inFlight.size) await Promise.allSettled([...this.inFlight]);
   }
 
-  private dispatchMessage(message: TelegramInboundMessage): void {
-    if (!this.authorized(message.userId, message.chatId)) return;
+  private dispatchMessage(message: TelegramInboundMessage): Promise<void> {
+    if (!this.authorized(message.userId, message.chatId)) return Promise.resolve();
     const identity = this.identityFor(message);
     const session = sessionKey(identity);
     this.rememberThread(message.chatId, message.messageId, identity.thread);
@@ -284,16 +336,16 @@ export class TelegramChannel implements ChannelAdapter {
       `INSERT INTO telegram_last_inbound(session,chat_id,message_id) VALUES (?,?,?)
        ON CONFLICT(session) DO UPDATE SET chat_id=excluded.chat_id, message_id=excluded.message_id`,
     ).run(session, message.chatId, message.messageId);
-    this.enqueue(session, async () => {
+    return this.enqueue(session, async () => {
       await this.handlers!.receive({ ...identity, id: `${message.chatId}:${message.messageId}`, text: message.text });
     });
   }
 
-  private dispatchCallback(callback: TelegramCallback): void {
+  private dispatchCallback(callback: TelegramCallback): Promise<void> {
     const row = this.options.store.db.prepare("SELECT * FROM telegram_approvals WHERE token=?")
       .get(callback.token) as ApprovalRow | undefined;
     const session = row ? sessionKey(JSON.parse(row.identity) as ChannelIdentity) : `telegram:${callback.chatId}`;
-    this.enqueue(session, async () => {
+    return this.enqueue(session, async () => {
       const answer = (text?: string) =>
         this.options.api.answerCallbackQuery(callback.callbackQueryId, text).catch(() => {});
       if (!row) return answer("Solicitação desconhecida ou já resolvida.");
@@ -301,8 +353,8 @@ export class TelegramChannel implements ChannelAdapter {
         return answer("Você não pode responder a esta solicitação.");
       if (row.used_at !== null) return answer("Solicitação já resolvida.");
       if (row.expires_at <= this.now()) return answer("Solicitação expirada.");
-      // Uso único atômico; se o host recusar por estado transitório, o
-      // token volta a valer para o dono tentar de novo.
+      // Uso único atômico e definitivo: se o host falhar, o token não
+      // volta a valer; uma nova solicitação gera um token novo.
       const claim = this.options.store.db.prepare(
         "UPDATE telegram_approvals SET used_at=? WHERE token=? AND used_at IS NULL AND expires_at>?",
       ).run(this.now(), callback.token, this.now());
@@ -314,9 +366,8 @@ export class TelegramChannel implements ChannelAdapter {
           approved: callback.decision === "accept",
         });
       } catch (error) {
-        this.options.store.db.prepare("UPDATE telegram_approvals SET used_at=NULL WHERE token=?").run(callback.token);
         this.log(`Telegram: aprovação falhou (${error instanceof Error ? error.message : "erro"})`);
-        return answer("Não foi possível aplicar agora; tente de novo.");
+        return answer("Não foi possível aplicar; solicite uma nova aprovação.");
       }
       await answer(callback.decision === "accept" ? "Aprovado." : "Recusado.");
       if (row.message_id !== null) {
@@ -326,17 +377,18 @@ export class TelegramChannel implements ChannelAdapter {
     });
   }
 
-  private enqueue(session: string, task: () => Promise<void>): void {
+  private enqueue(session: string, task: () => Promise<void>): Promise<void> {
     const previous = this.chains.get(session) ?? Promise.resolve();
-    const run = previous.then(task).catch((error: unknown) => {
-      this.log(`Telegram: turno falhou (${error instanceof Error ? error.message : "erro"})`);
-    });
+    const run = previous.catch(() => {}).then(task);
     this.chains.set(session, run);
     this.inFlight.add(run);
-    void run.finally(() => {
+    void run.catch((error: unknown) => {
+      this.log(`Telegram: turno falhou (${error instanceof Error ? error.message : "erro"})`);
+    }).finally(() => {
       this.inFlight.delete(run);
       if (this.chains.get(session) === run) this.chains.delete(session);
     });
+    return run;
   }
 
   // ---- estado persistido ----
@@ -346,11 +398,14 @@ export class TelegramChannel implements ChannelAdapter {
     return row ? Number(row.value) : undefined;
   }
 
-  private claimUpdate(updateId: number): boolean {
+  private claimUpdate(updateId: number, payload?: string): boolean {
     const db = this.options.store.db;
     db.exec("BEGIN IMMEDIATE");
     try {
       const inserted = db.prepare("INSERT OR IGNORE INTO telegram_seen_updates(update_id) VALUES (?)").run(updateId);
+      if (inserted.changes > 0 && payload)
+        db.prepare("INSERT OR IGNORE INTO telegram_inbox(update_id,event,created_at) VALUES (?,?,?)")
+          .run(updateId, payload, this.now());
       const current = this.offset() ?? 0;
       if (updateId + 1 > current)
         db.prepare("INSERT INTO telegram_state(key,value) VALUES ('offset',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
@@ -365,6 +420,21 @@ export class TelegramChannel implements ChannelAdapter {
       try { db.exec("ROLLBACK"); } catch { /* já revertido */ }
       throw error;
     }
+  }
+
+  /** Teto e poda das tabelas auxiliares; inbox pendente nunca é podada. */
+  private prune(): void {
+    const db = this.options.store.db;
+    const cutoff = this.now() - 86_400_000;
+    db.prepare("DELETE FROM telegram_approvals WHERE expires_at<?").run(cutoff);
+    db.prepare(
+      `DELETE FROM telegram_deliveries WHERE rowid NOT IN
+       (SELECT rowid FROM telegram_deliveries ORDER BY rowid DESC LIMIT 2000)`,
+    ).run();
+    db.prepare(
+      `DELETE FROM telegram_message_threads WHERE rowid NOT IN
+       (SELECT rowid FROM telegram_message_threads ORDER BY rowid DESC LIMIT 5000)`,
+    ).run();
   }
 
   private threadOf(chatId: string, messageId: number): string | undefined {

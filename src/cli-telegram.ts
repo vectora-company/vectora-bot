@@ -91,6 +91,9 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     // conhecidas. Turno interrompido fica em recuperação manual: ele é
     // reportado e não bloqueia as demais sessões nem o polling.
     for (const identity of store.listIdentities({ channel: "telegram", operator: config.VECTORA_BOT_OPERATOR })) {
+      // Resume respeita a allowlist atual: usuário removido não recebe
+      // pendências nem executa turno com a chave do operador.
+      if (!channel.isAuthorizedIdentity(identity)) continue;
       try {
         await runtime.resume(identity);
       } catch (error) {

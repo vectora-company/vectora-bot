@@ -142,6 +142,38 @@ describe("polling, allowlist e dedup", () => {
   });
 });
 
+describe("inbox durável", () => {
+  it("falha do host mantém o update na inbox e replay entrega após restart", async () => {
+    const f = fixture();
+    try {
+      let attempts = 0;
+      f.channel.attach({
+        receive: async () => { attempts++; throw new Error("host indisponível"); },
+        approve: async () => {},
+      });
+      f.api.updates = [dmUpdate(1)];
+      expect(await f.channel.pollOnce()).toBe(1);
+      await f.channel.drain();
+      expect(attempts).toBe(1);
+      // Offset avançou, mas o evento sobrevive na inbox.
+      const reopened = new TelegramChannel({
+        api: f.api, store: f.store, operator: "local", botId: "999",
+        allowedUsers: ["42"], log: () => {},
+        handlers: { receive: async (m) => { f.received.push(m); }, approve: async () => {} },
+      });
+      f.api.updates = [];
+      await reopened.pollOnce();
+      await reopened.drain();
+      expect(f.received).toEqual([{ ...identity, id: "42:1", text: "olá" }]);
+      expect(f.api.offsets.at(-1)).toBe(2);
+      // Concluído sai da inbox: novo replay não reexecuta.
+      await reopened.pollOnce();
+      await reopened.drain();
+      expect(f.received).toHaveLength(1);
+    } finally { f.close(); }
+  });
+});
+
 describe("entrega", () => {
   it("deliveryId repetido não duplica chunks já enviados", async () => {
     const f = fixture();
@@ -238,6 +270,76 @@ describe("aprovação por botão", () => {
       await f.channel.pollOnce();
       await f.channel.drain();
       expect(f.approvals[0]?.approved).toBe(false);
+    } finally { f.close(); }
+  });
+});
+
+describe("aprovação sem truncamento e sem grupo qualquer", () => {
+  it("argumentos longos vão inteiros em chunks, botões só no último", async () => {
+    const f = fixture();
+    try {
+      const tail = "FIM-DOS-ARGUMENTOS";
+      await f.channel.requestApproval(identity, "t1", request, { text: "x".repeat(7_000) + tail });
+      expect(f.api.sent.length).toBeGreaterThan(1);
+      const joined = f.api.sent.map((m) => m.text).join("");
+      expect(joined).toContain(tail);
+      for (const [index, message] of f.api.sent.entries()) {
+        expect(message.text.length).toBeLessThanOrEqual(4096);
+        if (index < f.api.sent.length - 1) expect(message.reply_markup).toBeUndefined();
+      }
+      expect(f.api.sent.at(-1)?.reply_markup?.inline_keyboard[0]).toHaveLength(2);
+    } finally { f.close(); }
+  });
+
+  it("grupo sem allowlist de chats recebe detalhe na DM de quem pediu", async () => {
+    const f = fixture();
+    try {
+      const groupIdentity = { ...identity, thread: "-1001:dm" };
+      await f.channel.requestApproval(groupIdentity, "t1", request, { text: "segredo" });
+      expect(f.api.sent.every((m) => m.chat_id === 42)).toBe(true);
+      const data = f.api.sent.at(-1)!.reply_markup!.inline_keyboard[0]![0]!.callback_data;
+      f.api.updates = [callbackUpdate(10, data)];
+      await f.channel.pollOnce();
+      await f.channel.drain();
+      expect(f.approvals).toHaveLength(1);
+    } finally { f.close(); }
+  });
+
+  it("grupo explicitamente autorizado recebe a aprovação no grupo", async () => {
+    const f = fixture({ allowedChats: ["-1001"] });
+    try {
+      await f.channel.requestApproval({ ...identity, thread: "-1001:dm" }, "t1", request, { text: "x" });
+      expect(f.api.sent.at(-1)?.chat_id).toBe(-1001);
+    } finally { f.close(); }
+  });
+
+  it("falha do host consome o token, sem voltar a valer", async () => {
+    const f = fixture();
+    try {
+      let attempts = 0;
+      f.channel.attach({
+        receive: async () => {},
+        approve: async () => { attempts++; throw new Error("host caiu"); },
+      });
+      await f.channel.requestApproval(identity, "t1", request, { text: "x" });
+      const data = f.api.sent.at(-1)!.reply_markup!.inline_keyboard[0]![0]!.callback_data;
+      f.api.updates = [callbackUpdate(10, data)];
+      await f.channel.pollOnce();
+      await f.channel.drain();
+      f.api.updates = [callbackUpdate(11, data)];
+      await f.channel.pollOnce();
+      await f.channel.drain();
+      expect(attempts).toBe(1);
+      expect(f.api.answers.at(-1)?.text).toMatch(/já resolvida/);
+    } finally { f.close(); }
+  });
+
+  it("resume respeita a allowlist atual", () => {
+    const f = fixture({ allowedChats: ["42"] });
+    try {
+      expect(f.channel.isAuthorizedIdentity(identity)).toBe(true);
+      expect(f.channel.isAuthorizedIdentity({ ...identity, user: "43" })).toBe(false);
+      expect(f.channel.isAuthorizedIdentity({ ...identity, thread: "-1001:dm" })).toBe(false);
     } finally { f.close(); }
   });
 });
