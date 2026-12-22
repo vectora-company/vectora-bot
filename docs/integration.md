@@ -417,14 +417,14 @@ em canal sem allowlist explícita vai para a DM.
 vectora-bot panel
 ```
 
-Por padrão escuta só em `127.0.0.1:8787` e imprime um token local efêmero.
-Fora de loopback, `VECTORA_PANEL_TOKEN` é obrigatório e o painel deve ficar
-atrás de HTTPS/reverse proxy do operador. Variáveis: `VECTORA_PANEL_HOST`,
+Por padrão escuta só em `127.0.0.1:8787`. Ao abrir a URL, o navegador recebe
+uma sessão local HttpOnly automaticamente. Nenhum token precisa ser digitado.
+Fora de loopback, `VECTORA_PANEL_TOKEN` é obrigatório para acesso à API e a
+sessão automática do navegador fica desabilitada. Use HTTPS e autenticação no
+proxy do operador. Variáveis: `VECTORA_PANEL_HOST`,
 `VECTORA_PANEL_PORT`, `VECTORA_PANEL_TOKEN`, `VECTORA_BOT_CONFIG_PATH`,
-`VECTORA_BOT_DB_PATH` e, opcionalmente, `VECTORA_SERVICES_URL`. O login
-sempre exige o token local do operador; o token da conta Vectora, quando
-informado, é apenas um segundo fator opcional e nunca substitui o token
-local. Self-hosted funciona sem conta paga.
+`VECTORA_BOT_DB_PATH` e, opcionalmente, `VECTORA_SERVICES_URL`. Self-hosted
+funciona sem conta paga.
 
 O painel configura persona, provider/modelo, canais, idioma, repositórios e
 regras na mesma configuração versionada da CLI e monitora sessões, turnos,

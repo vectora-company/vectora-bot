@@ -28,7 +28,6 @@ export async function runCliPanel(rawEnv: NodeJS.ProcessEnv, signal?: AbortSigna
   });
   const address = await panel.listen(host, port);
   console.error(`Vectora Bot painel (sem chat): http://${address.host}:${address.port}`);
-  if (!configuredToken) console.error(`Token local efêmero do painel: ${token}`);
   try {
     await new Promise<void>((resolveWait) => {
       if (signal) {

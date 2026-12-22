@@ -82,8 +82,7 @@ Funcionais: review de PR no GitHub (review solicitado, checks falhando,
 menções autorizadas, contexto de arquivos/testes/checks, review formal com
 comentários inline e política de gasto por autor/fork/draft/teto diário),
 canais Telegram, WhatsApp, Slack e Discord com allowlist, aprovações e
-inbox durável, chat local e painel de controle sem chat (token local do
-operador obrigatório). Persona, provider/modelo, perfis com fallback
+inbox durável, chat local e painel de controle sem chat. Persona, provider/modelo, perfis com fallback
 ordenado, embeddings, transcrição de áudio, orçamento de tokens e canais
 vivem na configuração versionada e são recarregados sem reiniciar (exceto
 habilitar/desabilitar canal). Arquitetura e lacunas conhecidas em
@@ -140,8 +139,8 @@ scons check     # lint, tipos e testes
 scons package   # gera o pacote independente
 ```
 
-O painel local não exige credenciais do GitHub para abrir. A URL e o token
-temporário aparecem no terminal. `scons start` inicia `serve` por padrão e
+O painel local não exige credenciais do GitHub para abrir. Abra a URL exibida
+no terminal para criar a sessão local automaticamente. `scons start` inicia `serve` por padrão e
 exige a configuração do GitHub e do provedor descrita em `docs/integration.md`.
 Para o chat, configure também o modelo e a URL do provedor.
 

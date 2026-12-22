@@ -5,7 +5,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBotConfig, migrateBotConfig, saveBotConfig } from "./bot-config.js";
-import { ServicesIdentity } from "./services-identity.js";
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
 
@@ -20,8 +19,6 @@ export interface PanelOptions {
 interface Session { csrf: string; expires: number; account?: string; bearer?: boolean }
 const KNOWN_CHANNELS = new Set(["telegram", "slack", "discord", "whatsapp"]);
 const MAX_PANEL_SESSIONS = 32;
-const LOGIN_WINDOW_MS = 5 * 60_000;
-const LOGIN_MAX_FAILURES = 10;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -29,7 +26,6 @@ const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 export class ControlPanel {
   readonly server: Server;
   private readonly sessions = new Map<string, Session>();
-  private readonly loginFailures = new Map<string, number[]>();
   private readonly now: () => number;
   constructor(private readonly options: PanelOptions) {
     if (options.token.length < 16) throw new Error("Token do painel precisa de ao menos 16 caracteres");
@@ -176,34 +172,24 @@ export class ControlPanel {
       this.headers(response, "text/html; charset=utf-8");
       response.writeHead(200).end(PANEL_HTML); return;
     }
-    if (request.method === "POST" && url.pathname === "/api/login") {
-      const remote = request.socket.remoteAddress ?? "unknown";
-      const failures = (this.loginFailures.get(remote) ?? [])
-        .filter((at) => at > this.now() - LOGIN_WINDOW_MS);
-      this.loginFailures.set(remote, failures);
-      if (failures.length >= LOGIN_MAX_FAILURES)
-        return this.json(response, 429, { error: "muitas tentativas; tente mais tarde" });
-      const fail = (status: number, error: string) => {
-        failures.push(this.now());
-        return this.json(response, status, { error });
-      };
-      const input = await this.body(request) as { token?: string; accountToken?: string };
-      // O token local do operador é sempre exigido: uma conta Services
-      // válida (inclusive free) nunca substitui a credencial local; ela
-      // entra no máximo como segundo fator opcional.
-      if (!input.token || !equal(input.token, this.options.token))
-        return fail(401, "token inválido");
-      let account: string | undefined;
-      if (input.accountToken) {
-        if (!this.options.servicesUrl) return this.json(response, 400, { error: "Services não configurado" });
-        const license = await new ServicesIdentity(this.options.servicesUrl, this.options.fetch)
-          .validate(input.accountToken);
-        if (!license.valid) return fail(401, "conta inválida");
-        account = license.tier ?? "free";
-      }
-      this.loginFailures.delete(remote);
-      for (const [id, existing] of this.sessions)
-        if (existing.expires <= this.now()) this.sessions.delete(id);
+    if (request.method === "GET" && url.pathname === "/api/session") {
+      // A sessão automática só existe no listener de loopback. Rejeita
+      // origens externas e Host arbitrário para impedir DNS rebinding.
+      const address = this.server.address();
+      if (!address || typeof address === "string" ||
+          !["127.0.0.1", "::1"].includes(address.address))
+        return this.json(response, 401, { error: "sessão local indisponível" });
+      const hosts = [`127.0.0.1:${address.port}`, `localhost:${address.port}`, `[::1]:${address.port}`];
+      const host = request.headers.host ?? "";
+      const site = request.headers["sec-fetch-site"];
+      const origin = request.headers.origin;
+      if (!hosts.includes(host) || (site && !["same-origin", "none"].includes(String(site))) ||
+          (origin && origin !== `http://${host}`))
+        return this.json(response, 403, { error: "origem inválida" });
+      const existing = this.session(request);
+      if (existing) return this.json(response, 200, { csrf: existing.csrf });
+      for (const [id, entry] of this.sessions)
+        if (entry.expires <= this.now()) this.sessions.delete(id);
       while (this.sessions.size >= MAX_PANEL_SESSIONS) {
         const oldest = this.sessions.keys().next().value;
         if (oldest === undefined) break;
@@ -211,14 +197,10 @@ export class ControlPanel {
       }
       const id = randomBytes(32).toString("base64url");
       const csrf = randomBytes(32).toString("base64url");
-      this.sessions.set(id, {
-        csrf, expires: this.now() + 8 * 60 * 60_000,
-        ...(account ? { account } : {}),
-      });
-      const secure = request.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+      this.sessions.set(id, { csrf, expires: this.now() + 8 * 60 * 60_000 });
       response.setHeader("Set-Cookie",
-        `vectora_panel=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}`);
-      return this.json(response, 200, { csrf, mode: account ? "services" : "self-hosted" });
+        `vectora_panel=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800`);
+      return this.json(response, 200, { csrf });
     }
     const session = this.authorized(request);
     if (!session) return this.json(response, 401, { error: "não autorizado" });
@@ -267,11 +249,8 @@ pre{white-space:pre-wrap}.muted{color:#cbb9df}
 </style></head><body><main>
 <img class="banner" src="/assets/banner.svg" alt="Vectora Bot — self-hosted agent in your channels">
 <section class="card"><h1>Painel de controle</h1>
-<p>Configure persona, provider, canais e repositórios e monitore filas e saúde.
-<strong>Não há chat aqui:</strong> conversas e aprovações continuam no GitHub, WhatsApp, Slack, Discord e Telegram.</p>
-<label>Token local do painel <input id="token" type="password" autocomplete="current-password"></label>
-<label>Token da conta Vectora (opcional) <input id="accountToken" type="password"></label>
-<button id="login">Entrar</button> <button id="logout">Sair</button><p id="message" class="muted"></p></section>
+<p>Configure persona, provider, canais e repositórios e monitore filas e saúde.</p>
+<p id="message" class="muted" role="status">Conectando ao painel local…</p></section>
 <section class="card"><h2>Estado</h2><pre id="status">Entre para carregar.</pre></section>
 <section class="card"><h2>Configuração versionada</h2>
 <p class="muted">Segredos nunca entram neste arquivo; tokens continuam no ambiente do operador.</p>
@@ -295,8 +274,8 @@ arquivo versionado (provider.profiles/fallback, embeddings, transcription); chav
 let csrf="", config=null;
 const $=id=>document.getElementById(id);
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data}
-$("login").onclick=async()=>{try{const r=await api("/api/login",{method:"POST",body:JSON.stringify({token:$("token").value,accountToken:$("accountToken").value||undefined})});csrf=r.csrf;$("message").textContent="Autenticado em modo "+r.mode;$("status").textContent=JSON.stringify(await api("/api/status"),null,2);config=await api("/api/config");fill()}catch(e){$("message").textContent=e.message}};
+async function connect(){try{const r=await api("/api/session");csrf=r.csrf;$("message").textContent="Conectado ao painel local.";$("status").textContent=JSON.stringify(await api("/api/status"),null,2);config=await api("/api/config");fill()}catch(e){$("message").textContent="Não foi possível conectar: "+e.message}}
+connect();
 function fill(){$("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;$("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";$("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;$("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;$("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";$("channels").innerHTML=Object.keys(config.channels).map(name=>'<label><input type="checkbox" data-channel="'+name+'" '+(config.channels[name].enabled?"checked":"")+'> '+name+' habilitado</label><label>Usuários permitidos em '+name+', um por linha (vazio = ambiente)<textarea data-allowed="'+name+'" rows="3">'+config.channels[name].allowedUsers.join("\\n")+'</textarea></label>').join("")}
-$("logout").onclick=async()=>{try{await api("/api/logout",{method:"POST"});csrf="";$("message").textContent="Sessão encerrada."}catch(e){$("message").textContent=e.message}};
 $("save").onclick=async()=>{try{config.persona={name:$("personaName").value,instructions:$("personaInstructions").value};config.provider={...config.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};config.language=$("language").value;config.repositories={mode:$("repositoriesMode").value,names:$("repositories").value.split("\\n").map(x=>x.trim()).filter(Boolean)};config.rules=$("rules").value;config.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};document.querySelectorAll("[data-channel]").forEach(el=>config.channels[el.dataset.channel].enabled=el.checked);document.querySelectorAll("[data-allowed]").forEach(el=>config.channels[el.dataset.allowed].allowedUsers=el.value.split("\\n").map(x=>x.trim()).filter(Boolean));config=await api("/api/config",{method:"PUT",body:JSON.stringify(config)});$("message").textContent=config.notice||"Configuração salva."}catch(e){$("message").textContent=e.message}};
 </script></body></html>`;
