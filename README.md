@@ -70,11 +70,11 @@ dependência normal de registry e o postinstall deixa de existir.
 
 ## Estado atual
 
-O servidor de review de PR no GitHub e o canal Telegram (long polling com
-allowlist e aprovação por botões) são as partes funcionais hoje. Os demais
-canais e o runtime completo do host estão sendo recuperados em fases
-(runtime do host, Telegram, GitHub completo, WhatsApp, Slack/Discord e
-painel de controle), conforme [docs/architecture.md](docs/architecture.md).
+O servidor de review de PR no GitHub, com eventos de review solicitado,
+checks falhando e menções autorizadas, contexto de arquivos/testes/checks e
+review formal com comentários inline, e o canal Telegram são funcionais.
+Os demais canais e o painel estão sendo implementados em fases empilhadas,
+conforme [docs/architecture.md](docs/architecture.md).
 
 ## Uso
 

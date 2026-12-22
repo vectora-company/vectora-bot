@@ -104,9 +104,10 @@ describe("review boundary", () => {
 });
 
 describe("GitHub installation adapter", () => {
-  it("fetches authoritative data and updates only its own marked comment", async () => {
+  it("fetches authoritative data and publishes only one formal marked review", async () => {
     const key = reviewKey(input);
     const calls: Array<{ path: string; init?: RequestInit }> = [];
+    let published = false;
     const github = new GitHubReviews(async (installation, repo) => {
       expect(installation).toBe(input.installationId);
       expect(repo).toBe(input.repository);
@@ -114,20 +115,28 @@ describe("GitHub installation adapter", () => {
         botUserId: 7,
         request: async (path, init) => {
           calls.push({ path, init });
-          if (init?.method === "PATCH") return Response.json({ html_url: "https://github.com/comment/1" });
-          if (path.includes("/comments?")) return Response.json([
-            { id: 2, body: `<!-- vectora-bot:${key} -->`, user: { id: 99 } },
-            { id: 1, body: `<!-- vectora-bot:${key} -->`, user: { id: 7 } },
-          ]);
-          if (init?.headers) return new Response("+diff");
+          if (path.includes("/files?")) return Response.json([]);
+          if (path.includes("/check-runs")) return Response.json({ check_runs: [] });
+          if (path.includes("/reviews?")) return Response.json(published ? [{
+            id: 1, body: `<!-- vectora-bot:${key} -->`,
+            html_url: "https://github.com/owner/repo/pull/42#review-1",
+            user: { id: 7 }, commit_id: input.headSha,
+          }] : []);
+          if (init?.method === "POST" && path.endsWith("/reviews")) {
+            published = true;
+            return Response.json({ html_url: "https://github.com/owner/repo/pull/42#review-1" });
+          }
+          if (init?.headers && new Headers(init.headers).get("accept")?.includes("diff")) return new Response("+diff");
           return Response.json({ number: 42, title: "PR", head: { sha: input.headSha } });
         },
       };
     });
     expect((await github.target(input))?.diff).toBe("+diff");
-    expect(await github.publish(input, { summary: "Result" }, key)).toEqual({ url: "https://github.com/comment/1" });
-    expect(calls.at(-1)?.path).toBe("/repos/owner/repo/issues/comments/1");
-    expect(calls.at(-1)?.init?.method).toBe("PATCH");
+    expect(await github.publish(input, { summary: "Result" }, key))
+      .toEqual({ url: "https://github.com/owner/repo/pull/42#review-1" });
+    expect(await github.publish(input, { summary: "Result" }, key))
+      .toEqual({ url: "https://github.com/owner/repo/pull/42#review-1" });
+    expect(calls.filter((call) => call.init?.method === "POST")).toHaveLength(1);
   });
 
   it("refuses a revoked installation", async () => {

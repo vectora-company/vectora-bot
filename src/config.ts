@@ -23,6 +23,7 @@ const envSchema = z.object({
   VECTORA_ENGINE_API_KEY: requiredString.optional(),
   VECTORA_REVIEW_TOKEN: requiredString.optional(),
   VECTORA_SERVICES_URL: url.optional(),
+  VECTORA_GITHUB_BOT_LOGIN: z.string().trim().regex(/^[a-zA-Z0-9-]+(\[bot\])?$/).optional(),
   VECTORA_HOSTED_ACCOUNT_TOKEN: requiredString.optional(),
 });
 

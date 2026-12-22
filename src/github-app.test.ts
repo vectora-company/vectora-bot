@@ -32,7 +32,7 @@ describe("GitHub App credentials", () => {
     const client = await resolver.resolve(7, "owner/repo");
     expect(client?.botUserId).toBe(99);
     const issue = calls.find((call) => call.url.endsWith("/access_tokens"));
-    expect(JSON.parse(String(issue?.init?.body))).toEqual({ repositories: ["repo"], permissions: { pull_requests: "write" } });
+    expect(JSON.parse(String(issue?.init?.body))).toEqual({ repositories: ["repo"], permissions: { pull_requests: "write", issues: "write", contents: "read", checks: "read", statuses: "read" } });
     await client?.request("/repos/owner/repo/pulls/1");
     expect(new Headers(calls.at(-1)?.init?.headers).get("authorization")).toBe("Bearer scoped");
     expect(() => client?.request("/repos/owner/other/pulls/1")).toThrow();

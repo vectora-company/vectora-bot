@@ -24,6 +24,7 @@ export class GitHubAppResolver {
   readonly #installations: Set<number>;
   readonly #tokens = new Map<string, { token: string; expires: number }>();
   #botId: number | undefined;
+  #botLogin: string | undefined;
 
   constructor(private readonly options: {
     appId: string; privateKey: string; repositories: readonly string[];
@@ -80,7 +81,7 @@ export class GitHubAppResolver {
       const issued = tokenSchema.parse(await this.#json(await this.#request(
         `/app/installations/${installationId}/access_tokens`, jwt, { method: "POST",
           headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-            repositories: [repository.split("/")[1]], permissions: { pull_requests: "write" },
+            repositories: [repository.split("/")[1]], permissions: { pull_requests: "write", issues: "write", contents: "read", checks: "read", statuses: "read" },
           }) },
       )));
       const expires = Date.parse(issued.expires_at);
@@ -90,13 +91,14 @@ export class GitHubAppResolver {
     }
     if (this.#botId === undefined) {
       const app = appSchema.parse(await this.#json(await this.#request("/app", jwt)));
-      const user = userSchema.parse(await this.#json(await this.#request(`/users/${encodeURIComponent(`${app.slug}[bot]`)}`, cached.token)));
+      this.#botLogin = `${app.slug}[bot]`;
+      const user = userSchema.parse(await this.#json(await this.#request(`/users/${encodeURIComponent(this.#botLogin)}`, cached.token)));
       this.#botId = user.id;
     }
     const token = cached.token;
-    return { botUserId: this.#botId, request: (url, init) => {
+    return { botUserId: this.#botId, botLogin: this.#botLogin, request: (url, init) => {
       const prefix = `/repos/${repository.split("/").map(encodeURIComponent).join("/")}/`;
-      if (!url.startsWith(prefix) || url.includes("..") || url.includes("\\")) throw new Error("Invalid GitHub path");
+      if (!url.startsWith(prefix) || url.includes("..") || url.includes("\\") || /%2e|%2f|%5c/i.test(url)) throw new Error("Invalid GitHub path");
       return this.#request(url, token, init);
     } };
   };
