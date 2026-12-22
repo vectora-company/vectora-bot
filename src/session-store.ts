@@ -1,0 +1,152 @@
+import { createHash, randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { sessionKey, type ChannelIdentity, type ChannelMessage } from "./channel.js";
+import type { ChatRequest, DurableToolPolicyState, ModelToolLoopState, RunLifecycle, ChatCompletion } from "@vectora/engine";
+
+export interface Checkpoint {
+  run: RunLifecycle;
+  loop: ModelToolLoopState;
+  policy: DurableToolPolicyState;
+  messages: ChatRequest["messages"];
+  completion?: ChatCompletion;
+}
+export type TurnStatus = "running" | "approval" | "executing" | "completed" | "cancelled" | "recovery";
+export interface StoredTurn {
+  id: string;
+  status: TurnStatus;
+  checkpoint: Checkpoint | null;
+  response: string | null;
+}
+type TurnRow = { id: string; status: TurnStatus; checkpoint: string | null; response: string | null };
+const decode = (row: TurnRow): StoredTurn => ({
+  ...row, checkpoint: row.checkpoint ? JSON.parse(row.checkpoint) as Checkpoint : null,
+});
+export const LEASE_MS = 60_000;
+
+/** One operator database, shared with the Engine policy ledger. */
+export class SessionStore {
+  readonly db: DatabaseSync;
+  constructor(readonly path: string) {
+    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(path);
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS host_sessions (
+        id TEXT PRIMARY KEY, history TEXT NOT NULL DEFAULT '[]', lease TEXT, expires INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS host_turns (
+        id TEXT PRIMARY KEY, session TEXT NOT NULL, message_id TEXT NOT NULL,
+        status TEXT NOT NULL, input_hash TEXT NOT NULL, checkpoint TEXT, response TEXT, UNIQUE(session,message_id));
+      CREATE TABLE IF NOT EXISTS host_notes (
+        session TEXT NOT NULL, call_id TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(session,call_id));`);
+  }
+  close() { this.db.close(); }
+  private transaction<T>(fn: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try { const result = fn(); this.db.exec("COMMIT"); return result; }
+    catch (error) { try { this.db.exec("ROLLBACK"); } catch { /* SQLite may have rolled back already. */ } throw error; }
+  }
+  private assertLease(session: string, lease: string) {
+    const row = this.db.prepare("SELECT lease,expires FROM host_sessions WHERE id=?").get(session);
+    if (!row || row.lease !== lease || Number(row.expires) <= Date.now()) throw new Error("Lease expirou");
+  }
+  getTurn(session: string, id: string): StoredTurn | null {
+    const row = this.db.prepare("SELECT id,status,checkpoint,response FROM host_turns WHERE session=? AND id=?")
+      .get(session, id) as TurnRow | undefined;
+    return row ? decode(row) : null;
+  }
+  claimMessage(message: ChannelMessage): { session: string; lease?: string; turn: StoredTurn; history: ChatRequest["messages"] } {
+    const session = sessionKey(message);
+    if (!message.id.trim() || !message.text.trim() || message.text.length > 64_000) throw new Error("Mensagem inválida");
+    return this.transaction(() => {
+      this.db.prepare("INSERT OR IGNORE INTO host_sessions(id) VALUES (?)").run(session);
+      const existing = this.db.prepare("SELECT id,status,checkpoint,response,input_hash FROM host_turns WHERE session=? AND message_id=?")
+        .get(session, message.id) as TurnRow | undefined;
+      const history = JSON.parse(String(this.db.prepare("SELECT history FROM host_sessions WHERE id=?").get(session)?.history)) as ChatRequest["messages"];
+      const inputHash = createHash("sha256").update(message.text).digest("hex");
+      if (existing) {
+        if ((existing as TurnRow & { input_hash: string }).input_hash !== inputHash)
+          throw new Error("Identificador de mensagem reutilizado com outro conteúdo");
+        return { session, turn: decode(existing), history };
+      }
+      const active = this.db.prepare("SELECT id,status FROM host_turns WHERE session=? AND status IN ('running','approval','executing','recovery') LIMIT 1")
+        .get(session);
+      if (active) throw new Error("Sessão possui turno pendente");
+      const lease = this.acquire(session);
+      const id = randomUUID();
+      this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status) VALUES (?,?,?,?,'running')").run(id, session, message.id, inputHash);
+      return { session, lease, turn: { id, status: "running", checkpoint: null, response: null }, history };
+    });
+  }
+  private acquire(session: string): string {
+    const lease = randomUUID();
+    const changed = this.db.prepare("UPDATE host_sessions SET lease=?,expires=? WHERE id=? AND (lease IS NULL OR expires<=?)")
+      .run(lease, Date.now() + LEASE_MS, session, Date.now());
+    if (!changed.changes) throw new Error("Sessão em uso");
+    return lease;
+  }
+  pending(session: string): StoredTurn[] {
+    return (this.db.prepare("SELECT id,status,checkpoint,response FROM host_turns WHERE session=? AND status='approval'")
+      .all(session) as TurnRow[]).map(decode);
+  }
+  claimRecovery(session: string, id: string): { lease: string; turn: StoredTurn } {
+    return this.transaction(() => {
+      const turn = this.getTurn(session, id);
+      if (!turn || turn.status !== "recovery") throw new Error("Turno não está em recuperação");
+      return { lease: this.acquire(session), turn };
+    });
+  }
+  claimApproval(session: string, id: string): { lease: string; turn: StoredTurn } {
+    return this.transaction(() => {
+      const turn = this.getTurn(session, id);
+      if (!turn || turn.status !== "approval" || !turn.checkpoint) throw new Error("Aprovação indisponível");
+      return { lease: this.acquire(session), turn };
+    });
+  }
+  renew(session: string, lease: string) {
+    this.transaction(() => { this.assertLease(session, lease);
+      this.db.prepare("UPDATE host_sessions SET expires=? WHERE id=? AND lease=?").run(Date.now() + LEASE_MS, session, lease); });
+  }
+  release(session: string, lease: string) {
+    this.db.prepare("UPDATE host_sessions SET lease=NULL,expires=0 WHERE id=? AND lease=?").run(session, lease);
+  }
+  save(session: string, lease: string, id: string, status: TurnStatus, checkpoint: Checkpoint | null, response: string | null = null) {
+    this.transaction(() => {
+      this.assertLease(session, lease);
+      this.db.prepare("UPDATE host_turns SET status=?,checkpoint=?,response=? WHERE id=? AND session=?")
+        .run(status, checkpoint ? JSON.stringify(checkpoint) : null, response, id, session);
+      if (status === "completed" && checkpoint) this.db.prepare("UPDATE host_sessions SET history=? WHERE id=?")
+        .run(JSON.stringify(checkpoint.messages), session);
+    });
+  }
+  saveNote(session: string, lease: string, callId: string, text: string) {
+    this.transaction(() => { this.assertLease(session, lease);
+      const previous = this.db.prepare("SELECT text FROM host_notes WHERE session=? AND call_id=?").get(session, callId);
+      if (previous && previous.text !== text) throw new Error("Conflito de idempotência da nota");
+      this.db.prepare("INSERT INTO host_notes(session,call_id,text) VALUES (?,?,?) ON CONFLICT(session,call_id) DO NOTHING")
+        .run(session, callId, text); });
+  }
+  /** Expired in-flight work is quarantined. No tool or provider request is replayed. */
+  recover(identity: ChannelIdentity): StoredTurn[] {
+    const session = sessionKey(identity);
+    return this.transaction(() => {
+      const row = this.db.prepare("SELECT expires,lease FROM host_sessions WHERE id=?").get(session);
+      if (row?.lease && Number(row.expires) > Date.now()) throw new Error("Sessão em uso");
+      this.db.prepare("UPDATE host_turns SET status='recovery' WHERE session=? AND status IN ('running','executing')").run(session);
+      return (this.db.prepare("SELECT id,status,checkpoint,response FROM host_turns WHERE session=? AND status='recovery'")
+        .all(session) as TurnRow[]).map(decode);
+    });
+  }
+  cancelRecovery(identity: ChannelIdentity, id: string) {
+    const session = sessionKey(identity);
+    this.transaction(() => {
+      const lease = this.acquire(session);
+      const turn = this.getTurn(session, id);
+      if (!turn || turn.status !== "recovery") throw new Error("Turno não está em recuperação");
+      if (turn.checkpoint?.loop.pending_results.some((p) => !p.result || p.result.effect_state === "unknown"))
+        throw new Error("Reconcilie as ferramentas pendentes antes de cancelar");
+      this.db.prepare("UPDATE host_turns SET status='cancelled' WHERE id=? AND session=?").run(id, session);
+      this.db.prepare("UPDATE host_sessions SET lease=NULL,expires=0 WHERE id=? AND lease=?").run(session, lease);
+    });
+  }
+}

@@ -2,6 +2,6 @@
   "bindingPath": "bindings/typescript",
   "comment": "Temporary Engine pin. Update this file when adopting a new Engine revision and chat contract.",
   "repository": "https://github.com/vectora-company/engine.git",
-  "revision": "1afd7c3dd6487d2d9bc5822fb54e8b24f051dc11",
+  "revision": "acadb1e5b94b45a1e39308a28abca749ac8b4bc2",
   "chatContractVersion": 1
 }

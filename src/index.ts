@@ -10,3 +10,7 @@ export * from "./engine-path.js";
 export * from "./github-app.js";
 export * from "./config.js";
 export * from "./version.js";
+export * from "./channel.js";
+export * from "./host-runtime.js";
+export * from "./session-store.js";
+export * from "./memory-channel.js";
