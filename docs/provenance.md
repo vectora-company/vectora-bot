@@ -1,0 +1,55 @@
+# Proveniência e licenças
+
+Inventário de origem de cada componente incorporado ao Vectora Bot, para a
+distribuição ser revisável sem depender de memória. Atualize este arquivo
+no mesmo PR de qualquer nova incorporação.
+
+## Código próprio
+
+O código do Vectora Bot é AGPL-3.0-only (`LICENSE`), copyright Bruno
+Soares, salvo os arquivos adaptados abaixo.
+
+## OpenBot (autorização comercial informada)
+
+O proprietário informou possuir autorização comercial do OpenBot
+(Synthetify Labs spółka z ograniczoną odpowiedzialnością; contato de
+licenciamento em `NOTICE`). A atribuição é preservada em `NOTICE` e cada
+arquivo adaptado carrega a origem no cabeçalho:
+
+| Arquivo | Origem no bootstrap OpenBot |
+| --- | --- |
+| `src/telegram-updates.ts` | `src/backend/messaging/telegram/telegram-updates.ts` (parser, threadKey, placement, prefixos de callback, menção/reply/DM), reduzido ao contrato do host |
+| `src/telegram-render.ts` | `src/backend/messaging/telegram/telegram-render.ts` (Markdown para HTML) e `src/backend/messaging/messaging-chunks.ts` (chunking) |
+| `src/telegram-channel.ts` | Subconjunto de `src/backend/messaging/telegram/telegram-driver.ts` (post/edit/remove/react, teclado de aprovação, retry em 429) e deduplicação por `update_id` de `telegram-transport.ts`, reescritos sobre o ChannelAdapter do host |
+| `src/telegram-api.ts` | Cliente novo sobre fetch nativo; só o comportamento de retry em 429 segue o driver acima |
+
+Não foram incorporados chats, connect, orchestrator, `messaging-*`,
+signal-protocol, remote, api ou apps do bootstrap, e nenhuma dependência
+`effect` ou `@openbot/*` é importada. Os demais canais (GitHub, WhatsApp,
+Slack, Discord), o runtime do host, sessões, aprovações, painel e CLI são
+código próprio sobre os contratos da Engine. O histórico Git preserva a
+importação anterior do bootstrap.
+
+## Dependências de runtime
+
+| Dependência | Licença | Uso |
+| --- | --- | --- |
+| `@vectora/engine` | AGPL-3.0-only | Binding TypeScript da Vectora Engine, consumido do checkout irmão `../engine` |
+| `zod` | MIT | Validação de configuração e payloads |
+| `@whiskeysockets/baileys` | MIT | Protocolo do canal WhatsApp direto, sessão do operador |
+
+Dependências de desenvolvimento (TypeScript, Vitest, tipos do Node) não
+são redistribuídas no pacote.
+
+## Identidade visual provisória
+
+Logo, símbolo, banner, favicons e imagem social em `assets/` vieram de
+`documentation/static/gh-bot/` e são provisórios, não marca permanente
+(`assets/README.md`). Substituir pela identidade definitiva quando
+aprovada, atualizando README, painel, metadados e manifestos de canal.
+
+## Distribuição
+
+O pacote publicado carrega `LICENSE` e `NOTICE`; o pacote standalone
+embute também a licença da Engine junto ao binding. Nenhum segredo,
+credencial ou sessão de canal é distribuído.

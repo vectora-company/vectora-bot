@@ -12,12 +12,13 @@ For a commercial license, contact licenses@openbot.run.
 
 O proprietário informou possuir autorização comercial do OpenBot,
 registrada na documentação de arquitetura deste repositório. Os arquivos
-adaptados abaixo preservam esta atribuição; a verificação dos termos e o
-inventário de proveniência são acompanhados na issue #20. A licença
+adaptados abaixo preservam esta atribuição e carregam a origem no
+cabeçalho. O inventário completo de proveniência, incluindo dependências
+e identidade visual provisória, está em docs/provenance.md. A licença
 AGPL-3.0-only deste repositório (LICENSE) se aplica ao código próprio do
 Vectora Bot.
 
-Arquivos adaptados do OpenBot nesta entrega (origem no bootstrap):
+Arquivos adaptados do OpenBot (origem no bootstrap):
 
 - src/telegram-updates.ts — de
   src/backend/messaging/telegram/telegram-updates.ts (parser, threadKey,
@@ -37,3 +38,13 @@ Arquivos adaptados do OpenBot nesta entrega (origem no bootstrap):
 
 Não foram incorporados chats, connect, orchestrator, messaging-*,
 signal-protocol, remote, api ou apps do bootstrap.
+
+Dependências de runtime e licenças:
+
+- @vectora/engine — Vectora Engine (checkout irmão ../engine), AGPL-3.0-only.
+- zod — MIT.
+- @whiskeysockets/baileys — MIT (canal WhatsApp direto).
+
+Identidade visual provisória (assets/): logo, símbolo, banner e ícones
+vieram de documentation/static/gh-bot/ e não são marca permanente; ver
+assets/README.md.

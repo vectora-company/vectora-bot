@@ -156,8 +156,10 @@ post/edit/remove/react, teclado de aprovação e retry 429 de
 `telegram-transport.ts`) e `src/telegram-api.ts` (cliente novo sobre fetch
 nativo). Não entraram chats, connect, orchestrator, `messaging-*`,
 signal-protocol, remote, api nem apps do bootstrap, e nenhuma dependência
-`effect` ou `@openbot/*` foi importada. Conferir os termos aplicáveis e
-manter o inventário a cada nova incorporação é a tarefa de #20. O histórico
+`effect` ou `@openbot/*` foi importada. O inventário completo de
+proveniência, dependências e identidade provisória está em
+[provenance.md](provenance.md) e deve ser atualizado no mesmo PR de
+qualquer nova incorporação. O histórico
 Git preserva a importação anterior. A licença AGPL-3.0-only deste
 repositório se aplica ao código próprio do Bot.
 
