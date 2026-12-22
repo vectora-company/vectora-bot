@@ -96,6 +96,7 @@ webhook para `POST /webhooks/github` atrás de um reverse proxy com TLS.
 | `VECTORA_ENGINE_MODEL` | Nome do modelo nesse endpoint |
 | `VECTORA_ENGINE_API_KEY` | Chave opcional do endpoint de inferência |
 | `VECTORA_BOT_DB_PATH` | Arquivo SQLite (padrão `./data/vectora-bot.sqlite`) |
+| `VECTORA_BOT_CONFIG_PATH` | Configuração versionada JSON (padrão `./data/vectora-bot.json`) |
 | `VECTORA_WEBHOOK_HOST` | Endereço de bind (padrão `127.0.0.1`) |
 | `VECTORA_WEBHOOK_PORT` | Porta (padrão `3000`) |
 | `VECTORA_REVIEW_TOKEN` | Token opcional que habilita `POST /v1/reviews` (Action) |
@@ -103,6 +104,37 @@ webhook para `POST /webhooks/github` atrás de um reverse proxy com TLS.
 | `VECTORA_SERVICES_URL` | URL do Services (modo hospedado e `identity`) |
 | `VECTORA_HOSTED_ACCOUNT_TOKEN` | Token da conta (modo hospedado) |
 | `VECTORA_TOKEN` | Token validado pelo comando `identity` |
+
+## Configuração versionada
+
+Além das variáveis de ambiente (onde ficam as credenciais), o Bot lê um
+arquivo JSON declarativo e versionado, base do painel local de controle.
+Segredos nunca entram nesse arquivo. Sem o arquivo, valem os padrões:
+idioma `pt-BR`, nenhum repositório selecionado e nenhuma regra.
+
+```json
+{
+  "version": 1,
+  "language": "pt-BR",
+  "repositories": { "mode": "selected", "names": ["owner/repo"] },
+  "rules": "Regras globais de resposta e review.",
+  "repositoryOverrides": {
+    "owner/repo": { "language": "en", "rules": "Regras só deste repositório." }
+  }
+}
+```
+
+- `repositories.mode`: `selected` responde só nos repositórios de `names`;
+  `all` responde em todos os repositórios autorizados pela instalação.
+- `language` é o idioma global de resposta; `repositoryOverrides` define
+  idioma e regras por repositório. As regras do repositório somam-se às
+  globais na resolução efetiva.
+- Chaves desconhecidas, repositórios e idiomas inválidos são rejeitados.
+  Formatos antigos conhecidos são migrados em memória; uma `version` futura
+  desconhecida falha com erro claro e o arquivo não é sobrescrito.
+- A escrita é atômica (temporário + rename) com permissões restritas.
+  `vectora-bot config-check` valida o arquivo sem rede e reporta versão,
+  idioma e modo de repositórios.
 
 Rotas HTTP:
 

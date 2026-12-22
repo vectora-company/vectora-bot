@@ -19,6 +19,7 @@ const envSchema = z.object({
   VECTORA_WEBHOOK_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   VECTORA_WEBHOOK_HOST: requiredString.default("127.0.0.1"),
   VECTORA_BOT_DB_PATH: requiredString.default("./data/vectora-bot.sqlite"),
+  VECTORA_BOT_CONFIG_PATH: requiredString.default("./data/vectora-bot.json"),
   VECTORA_ENGINE_API_KEY: requiredString.optional(),
   VECTORA_REVIEW_TOKEN: requiredString.optional(),
   VECTORA_SERVICES_URL: url.optional(),

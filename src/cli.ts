@@ -15,6 +15,7 @@ import { SqliteReviewStore } from "./review-store.js";
 import { SqliteReviewQueue, startReviewWorker } from "./review-queue.js";
 import { ServicesIdentity } from "./services-identity.js";
 import { readBotConfig } from "./config.js";
+import { loadBotConfig } from "./bot-config.js";
 import { VERSION } from "./version.js";
 import { startWebhookServer } from "./webhook.js";
 
@@ -138,7 +139,11 @@ export async function main(
           repositories: config.repositories, installations: config.installations });
         if (config.VECTORA_BOT_MODE === "hosted") new ServicesIdentity(config.VECTORA_SERVICES_URL!);
         const engine = resolveEngine(env);
+        const botConfig = loadBotConfig(resolve(config.VECTORA_BOT_CONFIG_PATH));
         io.log(JSON.stringify({ valid: engine?.built === true, mode: config.VECTORA_BOT_MODE,
+          botConfig: { version: botConfig.version, language: botConfig.language,
+            repositoriesMode: botConfig.repositories.mode,
+            configuredRepositories: botConfig.repositories.names.length },
           repositories: config.repositories.length, installations: config.installations.length,
           engine: engine ? { source: engine.source, bindingDir: engine.bindingDir, built: engine.built } : null,
           networkVerified: false }));
