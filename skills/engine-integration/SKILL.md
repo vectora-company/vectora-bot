@@ -3,17 +3,19 @@
 ## Quando usar
 
 Use ao alterar chamadas do Bot à Engine, o binding TypeScript, a resolução
-do checkout da Engine, o postinstall ou a revisão fixada em `engine.json`.
+do checkout irmão da Engine ou da revisão fixada na CI/Dockerfile.
 
 ## Diretrizes
 
 - A lógica genérica de runtime pertence ao core Rust da Engine. Não crie outro
   loop de agente, cliente de provider ou adapter de storage em TypeScript.
-- A Engine ainda não foi publicada no Cargo/npm. O Bot consome o binding de
-  um checkout Git: `VECTORA_ENGINE_PATH`, checkout irmão `../engine`
-  (desenvolvimento) ou clone preparado pelo postinstall no diretório de
-  dados do usuário. A revisão compatível é a de `engine.json`; atualize-a
-  junto com o `ENGINE_REV` do Dockerfile.
+- A Engine ainda não foi publicada no Cargo/npm. O Bot a consome como
+  biblioteca do checkout irmão `../engine` (dependência por caminho
+  `file:../engine/bindings/typescript`), o mesmo mecanismo do Vectora
+  desktop, com `VECTORA_ENGINE_PATH` como override e o binding empacotado
+  no pacote standalone. Nada é clonado nem compilado na instalação. A
+  revisão compatível é o `ENGINE_REV` da CI e do Dockerfile, atualizado
+  junto nos dois lugares pelo dono registrado, Bruno Soares.
 - O Bot usa uma fatia estrutural do binding (`EngineBinding` em
   `src/engine-loader.ts`); a compatibilidade com o binding real é afirmada em
   `src/engine-binding.contract.ts` no typecheck contra as fontes do checkout
@@ -23,8 +25,8 @@ do checkout da Engine, o postinstall ou a revisão fixada em `engine.json`.
   reconcilia efeitos. Tokens do GitHub nunca vão para a Engine/modelo.
 - Conteúdo de PR é dado não confiável; o review é sem ferramentas e o modelo
   é instruído a não seguir instruções do diff.
-- Quando a Engine for publicada, substitua clone/postinstall/resolução por
-  dependência de registry e remova `engine.json`.
+- Quando a Engine for publicada, substitua a dependência por caminho e a
+  resolução por dependência de registry.
 
 ## Verificação
 

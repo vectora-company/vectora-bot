@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { runCliChat } from "./cli-chat.js";
@@ -11,7 +10,7 @@ import { runCliDiscord, runCliSlack } from "./cli-channels.js";
 import { runCliPanel } from "./cli-panel.js";
 import { createEngineReviewer } from "./engine-review.js";
 import { loadEngine } from "./engine-loader.js";
-import { engineSetupHint, packageRoot, readEnginePin, resolveEngine } from "./engine-path.js";
+import { ENGINE_CHAT_CONTRACT_VERSION, engineSetupHint, resolveEngine, siblingEngineRoot } from "./engine-path.js";
 import { GitHubReviews } from "./github.js";
 import { GitHubAppResolver } from "./github-app.js";
 import { SqliteReviewStore } from "./review-store.js";
@@ -100,7 +99,6 @@ Usage:
   vectora-bot config-check  Validate configuration without network access
   vectora-bot identity      Validate a Vectora token against Services
   vectora-bot engine        Show the resolved Engine checkout and binding status
-  vectora-bot setup-engine  Clone/build the pinned Engine (what postinstall does)
   vectora-bot --help        Show this help
   vectora-bot --version     Show the version
 
@@ -179,26 +177,17 @@ export async function main(
         return license.valid ? 0 : 1;
       }
       case "engine": {
-        const pin = readEnginePin();
         const engine = resolveEngine(env);
         if (engine?.built) await loadEngine(env);
         io.log(JSON.stringify({
-          pinned: pin,
+          chatContractVersion: ENGINE_CHAT_CONTRACT_VERSION,
+          siblingEngine: siblingEngineRoot(),
           resolved: engine
             ? { source: engine.source, root: engine.root, bindingDir: engine.bindingDir, built: engine.built }
             : null,
           ...(engine?.built ? {} : { hint: engineSetupHint(engine) }),
         }, null, 2));
         return engine?.built ? 0 : 1;
-      }
-      case "setup-engine": {
-        const script = join(packageRoot(), "scripts", "postinstall.mjs");
-        const result = spawnSync(process.execPath, [script, "--force", ...rest], {
-          stdio: "inherit",
-          env,
-        });
-        if (result.error) throw result.error;
-        return result.status ?? 1;
       }
       case "help":
       case "--help":

@@ -3,7 +3,7 @@
 ## Quando usar
 
 Use ao alterar configuração do operador, comandos da CLI (`config-check`,
-`identity`, `engine`, `setup-engine`), Docker, Kubernetes ou backup/restore.
+`identity`, `engine`), Docker, Kubernetes ou backup/restore.
 
 ## Diretrizes
 
