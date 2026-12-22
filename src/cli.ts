@@ -77,7 +77,7 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
   }
 }
 
-export const USAGE = `Vectora Bot ${VERSION} — self-hosted GitHub pull request review with your own model.
+export const USAGE = `Vectora Bot ${VERSION} — self-hosted agent in your channels, with your own model.
 
 Usage:
   vectora-bot [serve]       Start the webhook/review server (default)

@@ -1,8 +1,13 @@
 # Vectora Bot: instalação e integração
 
-O Vectora Bot é um servidor simples de review de pull requests no GitHub:
-self-hosted, com o modelo do operador, consumindo a Vectora Engine (Rust)
-pelo binding TypeScript. Não há interface de agente genérico nem dashboard.
+O Vectora Bot é um agente self-hosted que roda nos canais do usuário
+(GitHub, WhatsApp, Slack, Discord e outros), com o modelo do operador,
+consumindo a Vectora Engine (Rust) pelo binding TypeScript. Este documento
+cobre a instalação e a integração hoje disponíveis, centradas no servidor de
+review de pull requests; a arquitetura completa e as fases dos canais estão
+em [architecture.md](architecture.md). O painel de controle, quando existir,
+serve só para login, configuração e monitoramento — chat mora nos canais,
+nunca no painel.
 
 ## Instalação global e a Engine
 
