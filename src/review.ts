@@ -82,6 +82,7 @@ export type ReviewResult = {
   summary: string;
   verdict?: "approve" | "request_changes" | "comment";
   findings?: ReviewFinding[];
+  usage?: { inputTokens: number; outputTokens: number; totalTokens: number };
 };
 export type ReviewReceipt = { url: string };
 export type ReviewClaim =

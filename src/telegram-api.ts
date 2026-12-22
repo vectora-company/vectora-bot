@@ -47,6 +47,7 @@ export interface TelegramApi {
   deleteMessage(chatId: number, messageId: number): Promise<void>;
   setMessageReaction(chatId: number, messageId: number, emoji: string | null): Promise<void>;
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void>;
+  downloadFile?(fileId: string): Promise<Uint8Array>;
 }
 
 export class TelegramApiError extends Error {
@@ -131,6 +132,40 @@ export class HttpTelegramApi implements TelegramApi {
       message_id: messageId,
       reaction: emoji ? [{ type: "emoji", emoji }] : [],
     });
+  }
+
+  async downloadFile(fileId: string): Promise<Uint8Array> {
+    const result = await this.call("getFile", { file_id: fileId });
+    if (!isRecord(result) || typeof result.file_path !== "string")
+      throw new TelegramApiError(0, "resposta inválida em getFile");
+    if (typeof result.file_size === "number" && result.file_size > 25 * 1024 * 1024)
+      throw new TelegramApiError(0, "arquivo de áudio grande demais");
+    let response: Response;
+    try {
+      response = await this.fetchFn(
+        `${this.baseUrl}/file/bot${this.token}/${result.file_path}`,
+        { signal: AbortSignal.timeout(60_000) });
+    } catch {
+      throw new TelegramApiError(0, "falha de rede ao baixar arquivo");
+    }
+    if (!response.ok || !response.body)
+      throw new TelegramApiError(response.status, "download de arquivo falhou");
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > 25 * 1024 * 1024) {
+          await reader.cancel();
+          throw new TelegramApiError(0, "arquivo de áudio grande demais");
+        }
+        chunks.push(part.value);
+      }
+    } finally { reader.releaseLock(); }
+    return Buffer.concat(chunks);
   }
 
   async answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void> {

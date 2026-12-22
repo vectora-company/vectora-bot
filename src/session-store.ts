@@ -50,17 +50,41 @@ export class SessionStore {
       CREATE TABLE IF NOT EXISTS host_outbox (
         turn_id TEXT PRIMARY KEY, session TEXT NOT NULL, text TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0);`);
     const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-    if (version > 4) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
+    if (version > 5) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
     if (version < 4) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "approval_presented_at"))
         this.db.exec("ALTER TABLE host_turns ADD COLUMN approval_presented_at INTEGER");
-      this.db.exec("PRAGMA user_version=4");
+      this.db.exec("PRAGMA user_version=5");
+    });
+    if (version < 5) this.transaction(() => {
+      this.db.exec(`CREATE TABLE IF NOT EXISTS host_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, session TEXT NOT NULL,
+        operator TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
+        user_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+        input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0)`);
+      const noteColumns = this.db.prepare("PRAGMA table_info(host_notes)").all();
+      for (const column of ["operator", "channel", "user_id", "embedding"])
+        if (!noteColumns.some((c) => c.name === column))
+          this.db.exec(`ALTER TABLE host_notes ADD COLUMN ${column} TEXT`);
+      const rows = this.db.prepare(
+        "SELECT session,call_id FROM host_notes WHERE operator IS NULL").all() as
+        { session: string; call_id: string }[];
+      for (const row of rows) {
+        try {
+          const parts = JSON.parse(row.session) as unknown;
+          if (Array.isArray(parts) && parts.length === 4)
+            this.db.prepare("UPDATE host_notes SET operator=?,channel=?,user_id=? WHERE session=? AND call_id=?")
+              .run(String(parts[0]), String(parts[1]), String(parts[2]), row.session, row.call_id);
+        } catch { /* nota de sessão desconhecida fica só na sessão */ }
+      }
+      this.db.exec("PRAGMA user_version=5");
     });
     if (version < 1) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "message")) this.db.exec("ALTER TABLE host_turns ADD COLUMN message TEXT");
-      this.db.exec("PRAGMA user_version=4");
+      this.db.exec("PRAGMA user_version=5");
     });
     if (version < 3) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
@@ -78,13 +102,13 @@ export class SessionStore {
               .run(String(parts[0]), String(parts[1]), String(parts[2]), row.id);
         } catch { /* sessão desconhecida fica fora dos tetos por escopo */ }
       }
-      this.db.exec("PRAGMA user_version=4");
+      this.db.exec("PRAGMA user_version=5");
     });
     if (version < 2) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "created_at"))
         this.db.exec("ALTER TABLE host_turns ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
-      this.db.exec("PRAGMA user_version=4");
+      this.db.exec("PRAGMA user_version=5");
     });
   }
   close() { this.db.close(); }
@@ -287,8 +311,53 @@ export class SessionStore {
     this.transaction(() => { this.assertLease(session, lease);
       const previous = this.db.prepare("SELECT text FROM host_notes WHERE session=? AND call_id=?").get(session, callId);
       if (previous && previous.text !== text) throw new Error("Conflito de idempotência da nota");
-      this.db.prepare("INSERT INTO host_notes(session,call_id,text) VALUES (?,?,?) ON CONFLICT(session,call_id) DO NOTHING")
-        .run(session, callId, text); });
+      let operator = "", channel = "", user = "";
+      try {
+        const parts = JSON.parse(session) as unknown;
+        if (Array.isArray(parts) && parts.length === 4)
+          [operator, channel, user] = parts.map(String) as [string, string, string];
+      } catch { /* sessão opaca */ }
+      this.db.prepare(`INSERT INTO host_notes(session,call_id,text,operator,channel,user_id)
+        VALUES (?,?,?,?,?,?) ON CONFLICT(session,call_id) DO NOTHING`)
+        .run(session, callId, text, operator, channel, user); });
+  }
+  /** Notas do usuário (todas as threads/canais do operador), recentes primeiro. */
+  listNotes(operator: string, user: string, limit = 20): { callId: string; text: string; embedding: number[] | null }[] {
+    const rows = this.db.prepare(`SELECT call_id,text,embedding FROM host_notes
+      WHERE operator=? AND user_id=? ORDER BY rowid DESC LIMIT ?`)
+      .all(operator, user, Math.min(Math.max(limit, 1), 200)) as
+      { call_id: string; text: string; embedding: string | null }[];
+    return rows.map((row) => ({
+      callId: row.call_id, text: row.text,
+      embedding: row.embedding ? JSON.parse(row.embedding) as number[] : null,
+    }));
+  }
+  saveNoteEmbedding(operator: string, user: string, callId: string, embedding: number[]): void {
+    this.db.prepare("UPDATE host_notes SET embedding=? WHERE operator=? AND user_id=? AND call_id=?")
+      .run(JSON.stringify(embedding), operator, user, callId);
+  }
+  recordUsage(entry: {
+    turnId: string; session: string; operator: string; channel: string; user: string;
+    model: string; inputTokens: number; outputTokens: number; totalTokens: number;
+  }): void {
+    this.db.prepare(`INSERT INTO host_usage(turn_id,session,operator,channel,user_id,model,
+      input_tokens,output_tokens,total_tokens,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .run(entry.turnId, entry.session, entry.operator, entry.channel, entry.user,
+        entry.model, entry.inputTokens, entry.outputTokens, entry.totalTokens, Date.now());
+  }
+  usageTotals(sinceMs: number, filter: { operator?: string; channel?: string; user?: string } = {}):
+    { inputTokens: number; outputTokens: number; totalTokens: number; calls: number } {
+    const clauses = ["created_at>=?"];
+    const params: (string | number)[] = [sinceMs];
+    if (filter.operator) { clauses.push("operator=?"); params.push(filter.operator); }
+    if (filter.channel) { clauses.push("channel=?"); params.push(filter.channel); }
+    if (filter.user) { clauses.push("user_id=?"); params.push(filter.user); }
+    const row = this.db.prepare(`SELECT COALESCE(SUM(input_tokens),0) AS input,
+      COALESCE(SUM(output_tokens),0) AS output, COALESCE(SUM(total_tokens),0) AS total,
+      count(*) AS calls FROM host_usage WHERE ${clauses.join(" AND ")}`)
+      .get(...(params as never[])) as { input: number; output: number; total: number; calls: number };
+    return { inputTokens: Number(row.input), outputTokens: Number(row.output),
+      totalTokens: Number(row.total), calls: Number(row.calls) };
   }
   /** Expired in-flight work is quarantined. No tool or provider request is replayed. */
   recover(identity: ChannelIdentity): StoredTurn[] {

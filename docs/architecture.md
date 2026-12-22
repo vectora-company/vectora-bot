@@ -116,6 +116,38 @@ da plataforma. Quando a Engine for publicada no Cargo/npm,
 `@vectora/engine` vira dependência normal de registry. Detalhes em
 [integration.md](integration.md).
 
+## Adoção da Engine e lacunas conhecidas
+
+O Bot usa da Engine: snapshot de contratos (`engineContractSnapshot`) no
+loader e no comando `engine`, `chatStream`/`fallbackChatStream` com perfis
+nativos e OpenAI-compatíveis ordenados pela configuração versionada,
+`assembleTurn` e usage de tokens (registrado por turno, exposto no painel
+e com orçamento configurável), `EngineChatError`/`ChatErrorCode` para
+retry e mensagem por categoria, eventos de conversa
+(progresso/aprovação/usage/terminal) gravados no ledger, backup/restore do
+ledger pela CLI (`sqliteLedgerBackupOnline`/`Verify`/`Restore`),
+embeddings para busca semântica de notas (com busca local declarada quando
+não configurado) e transcrição de áudio dos canais via
+`transcribeEphemeral` quando há provider configurado.
+
+Lacunas da Engine registradas (não contornadas com duplicação no Bot):
+
+- **Identidade fora do caminho durável**: `authorizeToolDispatchWithIdentity`
+  existe, mas o caminho durável de policy (`sqliteToolPolicy*`) não carrega
+  o `HostIdentityContext`; o Bot mantém a checagem de identidade no host.
+- **Sem transação compartilhada**: estado do host (sessões, outbox, notas)
+  e ledger da Engine vivem no mesmo SQLite, mas sem transação única entre
+  os dois; as operações nativas rodam em processo auxiliar e a reconciliação
+  é por lease/idempotência.
+- **Storage sem backend embutido**: vector/kv/queue/pubsub/graph exigem
+  backend externo configurado; por isso notas usam embeddings + SQLite do
+  host, não o vector store da Engine.
+- **Snapshot incompleto**: `engineContractSnapshot` não cobre todos os
+  contratos (ex.: transcrição, conversa, ledger); versões restantes vêm das
+  funções `*ContractVersion` individuais.
+- **MCP/skills sem binding TS**: catálogo de skills/MCP existe no core e no
+  Services, mas sem binding TypeScript utilizável pelo Bot hoje.
+
 ## Origem e fases de recuperação
 
 O bootstrap do Bot partiu do OpenBot porque ele já tinha a parte de bot

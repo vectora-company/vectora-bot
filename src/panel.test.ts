@@ -99,6 +99,7 @@ describe("control panel", () => {
     const { csrf } = await login.json() as { csrf: string };
     const status = await (await fetch(`${base}/api/status`, { headers: { Cookie: cookie } })).json();
     expect(status.queuedReviews).toBe(1);
+    expect(status.usage).toMatchObject({ totalTokens: 0, calls: 0 });
     expect(status.channels.map((c: { channel: string }) => c.channel)).toEqual(["telegram"]);
     const config = await (await fetch(`${base}/api/config`, { headers: { Cookie: cookie } })).json();
     // Authorization qualquer ao lado do cookie não dispensa CSRF.

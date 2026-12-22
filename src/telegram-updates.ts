@@ -24,6 +24,7 @@ export interface TelegramInboundMessage {
   text: string;
   threadKey: string;
   isDirect: boolean;
+  audioFile?: { fileId: string; mimeType: string; fileName?: string };
 }
 
 export interface TelegramCallback {
@@ -67,7 +68,16 @@ function messageEvent(updateId: number, message: Record_, context: TelegramParse
   const chatType = isString(chat.type) ? chat.type : "";
   const isDirect = chatType === "private";
   const rawText = isString(message.text) ? message.text : isString(message.caption) ? message.caption : "";
-  if (!rawText.trim() || START_COMMAND.test(rawText.trim())) return ignored;
+  const voice = isRecord(message.voice) ? message.voice : null;
+  const audio = isRecord(message.audio) ? message.audio : null;
+  const audioFile = voice && isString(voice.file_id)
+    ? { fileId: voice.file_id, mimeType: isString(voice.mime_type) ? voice.mime_type : "audio/ogg" }
+    : audio && isString(audio.file_id)
+      ? { fileId: audio.file_id,
+          mimeType: isString(audio.mime_type) ? audio.mime_type : "audio/mpeg",
+          ...(isString(audio.file_name) ? { fileName: audio.file_name } : {}) }
+      : undefined;
+  if ((!rawText.trim() && !audioFile) || START_COMMAND.test(rawText.trim())) return ignored;
   const entities = Array.isArray(message.entities)
     ? message.entities
     : Array.isArray(message.caption_entities)
@@ -80,7 +90,7 @@ function messageEvent(updateId: number, message: Record_, context: TelegramParse
   // Em grupo o Bot só entra quando chamado: menção ou reply a ele.
   // DM sempre entra. Isso também casa com o privacy mode padrão.
   if (!isDirect && !mentioned && !replyToBot) return ignored;
-  if (!text) return ignored;
+  if (!text && !audioFile) return ignored;
   return {
     type: "message",
     message: {
@@ -92,6 +102,7 @@ function messageEvent(updateId: number, message: Record_, context: TelegramParse
       text,
       threadKey: threadKeyOf(message, chatId, context),
       isDirect,
+      ...(audioFile ? { audioFile } : {}),
     },
   };
 }

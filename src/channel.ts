@@ -10,6 +10,8 @@ export interface ChannelIdentity {
 export interface ChannelMessage extends ChannelIdentity {
   id: string;
   text: string;
+  /** Áudio recebido no canal, para transcrição via Engine quando configurada. */
+  audio?: { bytes: Uint8Array; mimeType: string; name?: string };
 }
 export interface ChannelApproval extends ChannelIdentity {
   turnId: string;

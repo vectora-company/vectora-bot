@@ -11,7 +11,7 @@ import { z } from "zod";
  * em memória e uma versão futura desconhecida falha sem tocar no arquivo.
  */
 
-export const BOT_CONFIG_VERSION = 2;
+export const BOT_CONFIG_VERSION = 3;
 
 const repositoryName = z.string().trim().regex(
   /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_.-]{1,100}$/,
@@ -29,6 +29,26 @@ const channelConfig = z.strictObject({
   allowedUsers: z.array(z.string().trim().min(1).max(128)).max(1000).default([]),
   allowedThreads: z.array(z.string().trim().min(1).max(256)).max(1000).default([]),
 });
+const providerUrl = z.string().url().refine((value) => {
+  const url = new URL(value);
+  return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
+});
+const profileName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/);
+/** Perfil de provider (sem segredo: chave vem do ambiente do operador). */
+const providerProfileSchema = z.strictObject({
+  name: profileName,
+  protocol: z.enum(["open_ai_compatible", "native"]).default("open_ai_compatible"),
+  provider: z.enum(["anthropic", "google", "cohere", "ollama", "openai_responses"]).optional(),
+  baseUrl: providerUrl.optional(),
+  model: z.string().trim().min(1).max(256),
+}).refine((profile) => profile.protocol !== "native" || Boolean(profile.provider),
+  { message: "perfil nativo exige provider" });
+const mediaProviderSchema = z.strictObject({
+  baseUrl: providerUrl.optional(),
+  model: z.string().trim().min(1).max(256).optional(),
+  protocol: z.string().trim().min(1).max(64).optional(),
+}).default({});
+
 const botConfigSchema = z.strictObject({
   version: z.literal(BOT_CONFIG_VERSION),
   persona: z.strictObject({
@@ -36,11 +56,17 @@ const botConfigSchema = z.strictObject({
     instructions: z.string().max(8000).default(""),
   }).default({ name: "Vectora Bot", instructions: "" }),
   provider: z.strictObject({
-    baseUrl: z.string().url().refine((value) => {
-      const url = new URL(value);
-      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
-    }).optional(),
+    baseUrl: providerUrl.optional(),
     model: z.string().trim().min(1).max(256).optional(),
+    /** Perfis nomeados; `fallback` ordena os candidatos da Engine. */
+    profiles: z.array(providerProfileSchema).max(8).default([]),
+    fallback: z.array(profileName).max(8).default([]),
+  }).default({ profiles: [], fallback: [] }),
+  embeddings: mediaProviderSchema,
+  transcription: mediaProviderSchema,
+  budgets: z.strictObject({
+    tokensPerDay: z.number().int().positive().max(1_000_000_000).optional(),
+    tokensPerDayPerUser: z.number().int().positive().max(1_000_000_000).optional(),
   }).default({}),
   channels: z.strictObject({
     github: channelConfig.default({ enabled: true, allowedUsers: [], allowedThreads: [] }),
@@ -85,6 +111,15 @@ export function migrateBotConfig(raw: unknown): BotConfig {
     }
     return normalize(parsed.data);
   }
+  if (version === 2) {
+    // v2 não tinha perfis/fallback/embeddings/transcription/budgets.
+    const parsed = botConfigSchema.safeParse({ ...raw, version: BOT_CONFIG_VERSION });
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid bot configuration: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`);
+    }
+    return normalize(parsed.data);
+  }
   if (version === 1) {
     const previous = z.strictObject({
       version: z.literal(1),
@@ -123,6 +158,15 @@ export function migrateBotConfig(raw: unknown): BotConfig {
 }
 
 function normalize(config: BotConfig): BotConfig {
+  const profileNames = new Set<string>();
+  for (const profile of config.provider.profiles) {
+    if (profileNames.has(profile.name))
+      throw new Error(`Invalid bot configuration: perfil duplicado ${profile.name}`);
+    profileNames.add(profile.name);
+  }
+  for (const name of config.provider.fallback)
+    if (!profileNames.has(name))
+      throw new Error(`Invalid bot configuration: fallback para perfil desconhecido ${name}`);
   const names = [...new Set(config.repositories.names.map((name) => name.toLowerCase()))].sort();
   const repositoryOverrides: BotConfig["repositoryOverrides"] = {};
   for (const [repo, override] of Object.entries(config.repositoryOverrides)) {
@@ -173,4 +217,32 @@ export function resolveRepositoryConfig(config: BotConfig, repository: string): 
     language: override?.language ?? config.language,
     rules: combinedRules,
   };
+}
+
+export interface ResolvedProviderProfile {
+  name: string;
+  protocol: "open_ai_compatible" | "native";
+  provider?: string;
+  baseUrl?: string;
+  model: string;
+  apiKey?: string;
+}
+
+/**
+ * Perfis na ordem de fallback configurada (ou ordem declarada), com a
+ * chave vinda do ambiente: VECTORA_PROFILE_<NOME>_API_KEY ou a chave
+ * geral VECTORA_ENGINE_API_KEY. Segredo nunca mora no arquivo.
+ */
+export function resolveProviderProfiles(
+  config: BotConfig, env: NodeJS.ProcessEnv = process.env,
+): ResolvedProviderProfile[] {
+  const byName = new Map(config.provider.profiles.map((profile) => [profile.name, profile]));
+  const ordered = config.provider.fallback.length
+    ? config.provider.fallback.map((name) => byName.get(name)!)
+    : config.provider.profiles;
+  return ordered.map((profile) => {
+    const envKey = `VECTORA_PROFILE_${profile.name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`;
+    const apiKey = env[envKey]?.trim() || env.VECTORA_ENGINE_API_KEY?.trim() || undefined;
+    return { ...profile, ...(apiKey ? { apiKey } : {}) };
+  });
 }

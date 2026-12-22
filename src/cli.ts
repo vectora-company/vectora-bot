@@ -9,8 +9,8 @@ import { runCliWhatsApp } from "./cli-whatsapp.js";
 import { runCliDiscord, runCliSlack } from "./cli-channels.js";
 import { runCliPanel } from "./cli-panel.js";
 import { createEngineReviewer } from "./engine-review.js";
-import { loadEngine } from "./engine-loader.js";
-import { ENGINE_CHAT_CONTRACT_VERSION, engineSetupHint, resolveEngine, siblingEngineRoot } from "./engine-path.js";
+import { engineSnapshot, loadEngine } from "./engine-loader.js";
+import { engineSetupHint, resolveEngine, siblingEngineRoot } from "./engine-path.js";
 import { GitHubReviews } from "./github.js";
 import { GitHubAppResolver } from "./github-app.js";
 import { SqliteReviewStore } from "./review-store.js";
@@ -126,7 +126,9 @@ Usage:
   vectora-bot panel          Painel de controle local (sem chat)
   vectora-bot config-check  Validate configuration without network access
   vectora-bot identity      Validate a Vectora token against Services
-  vectora-bot engine        Show the resolved Engine checkout and binding status
+  vectora-bot engine        Show the resolved Engine checkout, contract snapshot and binding status
+  vectora-bot backup <path>   Backup online do ledger SQLite via Engine (nunca sobrescreve)
+  vectora-bot restore <path>  Restaura backup verificado (para os escritores antes; guarda .replaced)
   vectora-bot --help        Show this help
   vectora-bot --version     Show the version
 
@@ -150,7 +152,8 @@ export async function main(
 ): Promise<number> {
   const [command, ...rest] = argv;
   try {
-    if (rest.length) throw new Error(`Unexpected arguments: ${rest.join(" ")}`);
+    if (rest.length && command !== "backup" && command !== "restore")
+      throw new Error(`Unexpected arguments: ${rest.join(" ")}`);
     switch (command) {
       case undefined:
       case "serve": {
@@ -206,9 +209,9 @@ export async function main(
       }
       case "engine": {
         const engine = resolveEngine(env);
-        if (engine?.built) await loadEngine(env);
+        const loaded = engine?.built ? await loadEngine(env) : null;
         io.log(JSON.stringify({
-          chatContractVersion: ENGINE_CHAT_CONTRACT_VERSION,
+          contracts: loaded ? engineSnapshot(loaded.binding) : null,
           siblingEngine: siblingEngineRoot(),
           resolved: engine
             ? { source: engine.source, root: engine.root, bindingDir: engine.bindingDir, built: engine.built }
@@ -216,6 +219,27 @@ export async function main(
           ...(engine?.built ? {} : { hint: engineSetupHint(engine) }),
         }, null, 2));
         return engine?.built ? 0 : 1;
+      }
+      case "backup":
+      case "restore": {
+        if (rest.length !== 1) throw new Error(`Usage: vectora-bot ${command} <path>`);
+        const { binding } = await loadEngine(env);
+        const dbPath = resolve(env.VECTORA_BOT_DB_PATH?.trim() || "./data/vectora-bot.sqlite");
+        const target = resolve(rest[0]!);
+        if (command === "backup") {
+          if (!binding.sqliteLedgerBackupOnline || !binding.sqliteLedgerVerifyBackup)
+            throw new Error("Binding da Engine sem backup de ledger; reconstrua o checkout irmão");
+          const report = await binding.sqliteLedgerBackupOnline(dbPath, target);
+          const verified = await binding.sqliteLedgerVerifyBackup(target);
+          io.log(JSON.stringify({ backup: target, ...report, verified }));
+          return 0;
+        }
+        if (!binding.sqliteLedgerVerifyBackup || !binding.sqliteLedgerRestore)
+          throw new Error("Binding da Engine sem restore de ledger; reconstrua o checkout irmão");
+        const verified = await binding.sqliteLedgerVerifyBackup(target);
+        const report = await binding.sqliteLedgerRestore(target, dbPath, true);
+        io.log(JSON.stringify({ restored: dbPath, from: target, verified, ...report }));
+        return 0;
       }
       case "help":
       case "--help":

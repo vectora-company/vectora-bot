@@ -352,7 +352,20 @@ export class TelegramChannel implements ChannelAdapter {
        ON CONFLICT(session) DO UPDATE SET chat_id=excluded.chat_id, message_id=excluded.message_id`,
     ).run(session, message.chatId, message.messageId);
     return this.enqueue(session, async () => {
-      await this.handlers!.receive({ ...identity, id: `${message.chatId}:${message.messageId}`, text: message.text });
+      let audio: { bytes: Uint8Array; mimeType: string; name?: string } | undefined;
+      if (message.audioFile) {
+        if (!this.options.api.downloadFile)
+          throw new Error("Download de áudio do Telegram indisponível");
+        audio = {
+          bytes: await this.options.api.downloadFile(message.audioFile.fileId),
+          mimeType: message.audioFile.mimeType,
+          ...(message.audioFile.fileName ? { name: message.audioFile.fileName } : {}),
+        };
+      }
+      await this.handlers!.receive({
+        ...identity, id: `${message.chatId}:${message.messageId}`, text: message.text,
+        ...(audio ? { audio } : {}),
+      });
     });
   }
 

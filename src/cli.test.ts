@@ -44,3 +44,29 @@ describe("CLI", () => {
     expect(pkg.bin["vectora-bot"]).toBe("./dist/cli.js");
   });
 });
+
+describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("backup/restore do ledger", () => {
+  it("backup online verificado e restore pela CLI", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "vectora-backup-"));
+    const dbPath = join(dir, "bot.sqlite");
+    const backupPath = join(dir, "backup.sqlite");
+    const { SessionStore } = await import("./session-store.js");
+    const store = new SessionStore(dbPath);
+    store.claimMessage({ operator: "op", channel: "cli", user: "alice", thread: "t", id: "m1", text: "oi" });
+    store.close();
+    const env = { VECTORA_BOT_DB_PATH: dbPath };
+    const backup = capture();
+    expect(await main(["backup", backupPath], env, backup.io)).toBe(0);
+    expect(backup.lines.join("\n")).toContain("verified");
+    const restore = capture();
+    expect(await main(["restore", backupPath], env, restore.io)).toBe(0);
+    expect(restore.lines.join("\n")).toContain("restored");
+    const engine = capture();
+    expect(await main(["engine"], env, engine.io)).toBe(0);
+    expect(engine.lines.join("\n")).toContain('"contracts"');
+    expect(engine.lines.join("\n")).toContain('"chat": 1');
+  });
+});

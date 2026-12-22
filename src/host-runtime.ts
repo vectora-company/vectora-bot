@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { ChatCompletion, ChatRequest, ToolContract, ToolResult } from "./engine-contract.js";
+import type { ChatCompletion, ChatEvent, ChatRequest, ConversationEventKind, FallbackCandidateSettings, ToolContract, ToolResult } from "./engine-contract.js";
+import { chatErrorMessage, isRetryableChatError } from "./engine-errors.js";
+import { parseTokenUsage, usageFromEvents } from "./usage.js";
+import type { ToolContext } from "./tools.js";
 import type { HostEngine } from "./engine-loader.js";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
 import { LEASE_MS, SessionStore, type Checkpoint, type ScopeLimits } from "./session-store.js";
@@ -18,6 +21,19 @@ export interface HostOptions {
   authorizeIdentity?: (identity: ChannelIdentity) => boolean;
   /** Tetos por usuário/canal/operador além do teto por sessão. */
   scopeLimits?: ScopeLimits;
+  /** Candidatos ordenados de fallback (perfis da config versionada). */
+  fallbackCandidates?: FallbackCandidateSettings[];
+  embeddings?: ToolContext["embeddings"];
+  transcription?: {
+    protocol: "open_ai" | "open_ai_compatible";
+    baseUrl?: string;
+    apiKey?: string;
+    model: string;
+    language?: string;
+  };
+  /** Orçamento de tokens em 24h (operador e/ou usuário). */
+  tokensPerDay?: number;
+  tokensPerDayPerUser?: number;
 }
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const operation = () => randomUUID();
@@ -54,6 +70,8 @@ export class HostRuntime {
   }
   async receive(message: ChannelMessage, signal?: AbortSignal): Promise<void> {
     this.assertOperator(message);
+    message = await this.transcribe(message);
+    this.assertTokenBudget(message);
     await this.expireApprovals(message);
     const perMinute = this.options.messagesPerMinute ?? 30;
     const claim = this.store.claimMessage(message, perMinute, this.options.turnsPerDay ?? 0, {
@@ -63,6 +81,76 @@ export class HostRuntime {
     });
     if (claim.lease) await this.start(message, claim.session, claim.lease, claim.turn.id, claim.history, signal);
     await this.pump(message, signal);
+  }
+
+  /** Áudio vira texto via transcribeEphemeral da Engine; sem provider, avisa sem gastar turno. */
+  private async transcribe(message: ChannelMessage): Promise<ChannelMessage> {
+    if (!message.audio) return message;
+    const transcription = this.options.transcription;
+    if (!transcription || !this.engine.transcribeEphemeral) {
+      const session = sessionKey(message);
+      this.store.enqueueOutbox(session, `audio:${message.id}`,
+        "Recebi seu áudio, mas a transcrição não está configurada nesta instância. Envie em texto, por favor.");
+      await this.pump(message);
+      throw new Error("Transcrição não configurada");
+    }
+    const bytes = message.audio.bytes;
+    if (!bytes.length || bytes.length > 25 * 1024 * 1024)
+      throw new Error("Áudio fora do tamanho aceito para transcrição");
+    const assetId = `audio-${message.id}`;
+    const result = await this.engine.transcribeEphemeral(
+      { protocol: transcription.protocol, settings: {
+        ...(transcription.baseUrl ? { base_url: transcription.baseUrl } : {}),
+        ...(transcription.apiKey ? { api_key: transcription.apiKey } : {}),
+      } },
+      { contract_version: this.engine.transcriptionContractVersion?.() ?? 1,
+        model: transcription.model,
+        ...(transcription.language ? { language: transcription.language } : {}),
+        media_ref: { asset_id: assetId,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          mime_type: message.audio.mimeType, size_bytes: bytes.length,
+          name: message.audio.name ?? "audio.ogg" } },
+      { assets: { [assetId]: bytes } },
+    );
+    const text = [message.text.trim(), result.text.trim()].filter(Boolean).join("\n");
+    if (!text) throw new Error("Transcrição vazia");
+    const { audio: _audio, ...rest } = message;
+    return { ...rest, text };
+  }
+
+  private assertTokenBudget(message: ChannelMessage): void {
+    const since = Date.now() - 86_400_000;
+    if (this.options.tokensPerDay &&
+        this.store.usageTotals(since, { operator: message.operator }).totalTokens >= this.options.tokensPerDay)
+      throw new Error("Orçamento diário de tokens excedido para este operador");
+    if (this.options.tokensPerDayPerUser &&
+        this.store.usageTotals(since, { operator: message.operator, user: message.user }).totalTokens >=
+          this.options.tokensPerDayPerUser)
+      throw new Error("Orçamento diário de tokens excedido para este usuário");
+  }
+
+  /** Evento de conversa da Engine (progresso/aprovação/terminal/usage); nunca quebra o canal. */
+  private emitConversation(
+    identity: ChannelIdentity, turnId: string, kind: ConversationEventKind,
+  ): void {
+    const append = this.engine.sqliteConversationAppendEvent;
+    if (!append || this.store.path === ":memory:") return;
+    const draft = {
+      contract_version: this.engine.conversationEventContractVersion?.() ?? 1,
+      event_id: randomUUID(),
+      conversation_id: digest(sessionKey(identity)),
+      turn_id: turnId,
+      run_id: turnId,
+      timestamp_ms: Date.now(),
+      source: "vectora-bot",
+      kind,
+    };
+    void (async () => {
+      const validated = this.engine.validateConversationEvent
+        ? this.engine.validateConversationEvent({ ...draft, sequence: 0 }) : draft;
+      const { sequence: _sequence, ...rest } = validated as typeof draft & { sequence?: number };
+      await append(this.store.path, identity.operator, rest);
+    })().catch(() => { /* evento é telemetria durável, não caminho crítico */ });
   }
 
   private async start(message: ChannelMessage, session: string, lease: string, id: string,
@@ -309,6 +397,8 @@ export class HostRuntime {
         } catch { presented = false; }
       }
       if (presented) this.store.markApprovalPresented(session, id);
+      this.emitConversation(identity, id,
+        { type: "approval_requested", data: { approval_id: id } });
       return;
     }
     const dispatch = result.evaluation.dispatch;
@@ -335,7 +425,16 @@ export class HostRuntime {
           const contract = this.tools.find((t) => t.name === call.name);
           if (!contract) throw new Error("Ferramenta não registrada");
           this.store.renew(session, lease);
-          const text = executeHostTool(this.store, session, lease, id, call);
+          const timeoutMs = invocation.timeout_ms ?? contract.timeout_ms;
+          const text = await Promise.race([
+            executeHostTool(this.store, session, lease, id, call, {
+              identity, engine: this.engine,
+              ...(this.options.embeddings ? { embeddings: this.options.embeddings } : {}),
+              ...(invocation.idempotency_key ? { idempotencyKey: invocation.idempotency_key } : {}),
+            }),
+            new Promise<never>((_resolve, reject) =>
+              setTimeout(() => reject(new Error(`Ferramenta ${call.name} excedeu ${timeoutMs}ms`)), timeoutMs).unref()),
+          ]);
           const result: ToolResult = { contract_version: this.engine.toolResultContractVersion(),
             run_id: id, turn_id: id, call_id: call.id, tool_name: call.name, status: "succeeded",
             effect_state: contract.effect === "read_only" ? "not_applicable" : "applied",
@@ -370,37 +469,56 @@ export class HostRuntime {
     }
     cp.run = this.engine.transitionRun(cp.run, "waiting_provider");
     this.store.save(session, lease, id, "running", cp);
-    const events = [];
-    const stream = this.engine.chatStream({ base_url: this.options.baseUrl,
-      ...(this.options.apiKey ? { api_key: this.options.apiKey } : {}) }, {
+    this.emitConversation(identity, id, { type: "progress", data: { code: "waiting_provider" } });
+    const request = {
       contract_version: this.engine.chatContractVersion(), model: this.options.model,
       messages: providerMessages(this.options.persona
-        ? [{ role: "system", content: this.options.persona }, ...cp.messages] : cp.messages), tools: this.engine.toolChatDefinitions(this.tools)
+        ? [{ role: "system", content: this.options.persona }, ...cp.messages] : cp.messages),
+      tools: this.engine.toolChatDefinitions(this.tools)
         .map((tool) => ({ ...tool, name: providerToolName(tool.name) })),
-    })[Symbol.asyncIterator]();
-    try {
-      for (;;) {
-        const next = await nextWithSignal(stream, signal);
-        if (next.done) break;
-        events.push(next.value);
-        if (next.value.type === "text_delta" && typeof next.value.text === "string")
-          await this.channel.preview?.(identity, id, next.value.text);
-        if (events.length > 100_000) throw new Error("Stream excedeu o limite");
+    };
+    const openStream = () => {
+      const candidates = this.options.fallbackCandidates;
+      if (candidates?.length && this.engine.fallbackChatStream)
+        return this.engine.fallbackChatStream({ candidates }, request);
+      return this.engine.chatStream({ base_url: this.options.baseUrl,
+        ...(this.options.apiKey ? { api_key: this.options.apiKey } : {}) }, request);
+    };
+    let events: Awaited<ReturnType<typeof collectStream>> | undefined;
+    for (let attempt = 0; attempt < 3 && !events; attempt++) {
+      try {
+        events = await collectStream(openStream(), signal, async (text) => {
+          await this.channel.preview?.(identity, id, text);
+        });
+      } catch (error) {
+        if (signal?.aborted || !isRetryableChatError(error) || attempt === 2) {
+          cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
+          cp.run = this.engine.transitionRun(cp.run, "cancelled");
+          this.store.save(session, lease, id, "cancelled", cp,
+            signal?.aborted ? "Turno cancelado." : chatErrorMessage(error));
+          this.emitConversation(identity, id,
+            { type: "terminal", data: { status: "cancelled" } });
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
       }
-    } catch (error) {
-      cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
-      cp.run = this.engine.transitionRun(cp.run, "cancelled");
-      this.store.save(session, lease, id, "cancelled", cp,
-        signal?.aborted ? "Turno cancelado." : "O provedor não respondeu. Envie uma nova mensagem para tentar novamente.");
-      return;
-    } finally {
-      const closing = stream.return?.(undefined).catch(() => {});
-      if (!signal?.aborted) await closing;
     }
     cp.run = this.engine.transitionRun(cp.run, "running");
     const completion = this.engine.assembleTurn({ turn_id: id, max_text_bytes: 1_000_000,
-      max_tool_calls: 24, max_tool_argument_bytes: 64_000 }, events);
-    completion.tool_calls = completion.tool_calls.map((call) => mapCallNames(call, hostToolName) as typeof call);
+      max_tool_calls: 24, max_tool_argument_bytes: 64_000 }, events!);
+    const knownTools = this.tools.map((tool) => tool.name);
+    completion.tool_calls = completion.tool_calls.map((call) =>
+      mapCallNames(call, (name) => hostToolName(name, knownTools)) as typeof call);
+    const usage = parseTokenUsage(completion.usage) ?? usageFromEvents(events!);
+    if (usage) {
+      this.store.recordUsage({
+        turnId: id, session, operator: identity.operator, channel: identity.channel,
+        user: identity.user, model: completion.selected_model_id ?? this.options.model,
+        ...usage,
+      });
+      this.emitConversation(identity, id, { type: "usage_updated", data: {
+        input_tokens: usage.inputTokens, output_tokens: usage.outputTokens } });
+    }
     if (!completion.tool_calls.length) {
       // The Engine still validates the final model turn against the loop state.
       const evaluated = await this.engine.sqliteToolPolicyAuthorize(this.store.path, session, cp.policy,
@@ -412,6 +530,7 @@ export class HostRuntime {
       cp.run = this.engine.transitionRun(this.engine.transitionRun(cp.run, "verifying"), "completed");
       cp.messages.push(assistantMessage(completion));
       this.store.save(session, lease, id, "completed", cp, completion.content);
+      this.emitConversation(identity, id, { type: "terminal", data: { status: "completed" } });
       return;
     }
     cp.completion = completion;
@@ -439,6 +558,29 @@ export class HostRuntime {
       throw error;
     } finally { clearInterval(heartbeat); this.store.release(session, lease); }
   }
+}
+
+async function collectStream(
+  iterable: AsyncIterable<ChatEvent>,
+  signal: AbortSignal | undefined,
+  preview: (text: string) => Promise<void>,
+) {
+  const events: ChatEvent[] = [];
+  const stream = iterable[Symbol.asyncIterator]();
+  try {
+    for (;;) {
+      const next = await nextWithSignal(stream, signal);
+      if (next.done) break;
+      events.push(next.value);
+      if (next.value.type === "text_delta" && typeof next.value.text === "string")
+        await preview(next.value.text);
+      if (events.length > 100_000) throw new Error("Stream excedeu o limite");
+    }
+  } finally {
+    const closing = stream.return?.(undefined).catch(() => {});
+    if (!signal?.aborted) await closing;
+  }
+  return events;
 }
 
 async function nextWithSignal<T>(iterator: AsyncIterator<T>, signal?: AbortSignal): Promise<IteratorResult<T>> {

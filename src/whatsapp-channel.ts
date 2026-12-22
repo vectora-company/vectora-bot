@@ -29,6 +29,7 @@ export interface WhatsAppInbound {
     imageMessage?: { caption?: string | null } | null;
     videoMessage?: { caption?: string | null } | null;
     documentMessage?: { caption?: string | null } | null;
+    audioMessage?: { mimetype?: string | null; ptt?: boolean | null } | null;
   } | null;
   pushName?: string | null;
   messageTimestamp?: number | { toNumber(): number } | null;
@@ -64,6 +65,8 @@ export interface WhatsAppChannelOptions {
   maxConcurrentTurns?: number;
   now?: () => number;
   log?: (message: string) => void;
+  /** Download de mídia (Baileys downloadMediaMessage) para transcrição. */
+  downloadAudio?: (message: WhatsAppInbound) => Promise<Uint8Array>;
 }
 
 const TEXT_LIMIT = 4096;
@@ -270,7 +273,8 @@ export class WhatsAppChannel implements ChannelAdapter {
     const senderJid = (message.key.participant ?? chat).toLowerCase();
     const user = normalizeWhatsAppUser(senderJid);
     const text = whatsappText(message);
-    if (!text) return;
+    const audioMessage = message.message?.audioMessage;
+    if (!text && !audioMessage) return;
     const identity: ChannelIdentity = {
       channel: "whatsapp", operator: this.options.operator, user, thread: chat,
     };
@@ -283,9 +287,21 @@ export class WhatsAppChannel implements ChannelAdapter {
     }
     if (!this.authorized(user, chat)) return;
     if (chat.endsWith("@g.us") && !this.mentionsSelf(message)) return;
-    await this.enqueue(sessionKey(identity), () => this.handlers!.receive({
-      ...identity, id: `${chat}:${message.key.id}`, text,
-    }));
+    await this.enqueue(sessionKey(identity), async () => {
+      let audio: { bytes: Uint8Array; mimeType: string } | undefined;
+      if (audioMessage) {
+        if (!this.options.downloadAudio)
+          throw new Error("Download de áudio do WhatsApp indisponível");
+        audio = {
+          bytes: await this.options.downloadAudio(message),
+          mimeType: audioMessage.mimetype ?? "audio/ogg",
+        };
+      }
+      await this.handlers!.receive({
+        ...identity, id: `${chat}:${message.key.id}`, text,
+        ...(audio ? { audio } : {}),
+      });
+    });
   }
 
   private mentionsSelf(message: WhatsAppInbound): boolean {
