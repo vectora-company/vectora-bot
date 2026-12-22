@@ -17,7 +17,11 @@ export interface PanelOptions {
   fetch?: typeof fetch;
   now?: () => number;
 }
-interface Session { csrf: string; expires: number; account?: string }
+interface Session { csrf: string; expires: number; account?: string; bearer?: boolean }
+const KNOWN_CHANNELS = new Set(["telegram", "slack", "discord", "whatsapp"]);
+const MAX_PANEL_SESSIONS = 32;
+const LOGIN_WINDOW_MS = 5 * 60_000;
+const LOGIN_MAX_FAILURES = 10;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -25,15 +29,15 @@ const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 export class ControlPanel {
   readonly server: Server;
   private readonly sessions = new Map<string, Session>();
+  private readonly loginFailures = new Map<string, number[]>();
   private readonly now: () => number;
   constructor(private readonly options: PanelOptions) {
     if (options.token.length < 16) throw new Error("Token do painel precisa de ao menos 16 caracteres");
     this.now = options.now ?? Date.now;
     this.server = createServer((request, response) => {
-      void this.handle(request, response).catch((error: unknown) => {
-        if (!response.headersSent) this.json(response, 500, {
-          error: error instanceof Error ? error.message : "erro interno",
-        });
+      void this.handle(request, response).catch(() => {
+        // Nunca vazar message interna (paths, SQL, segredos) ao cliente.
+        if (!response.headersSent) this.json(response, 500, { error: "erro interno" });
         else response.end();
       });
     });
@@ -78,9 +82,12 @@ export class ControlPanel {
     if (!chunks.length) return {};
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   }
-  private session(request: IncomingMessage): Session | undefined {
+  private sessionId(request: IncomingMessage): string | undefined {
     const cookie = request.headers.cookie ?? "";
-    const id = /(?:^|;\s*)vectora_panel=([A-Za-z0-9_-]+)/.exec(cookie)?.[1];
+    return /(?:^|;\s*)vectora_panel=([A-Za-z0-9_-]+)/.exec(cookie)?.[1];
+  }
+  private session(request: IncomingMessage): Session | undefined {
+    const id = this.sessionId(request);
     if (!id) return undefined;
     const session = this.sessions.get(id);
     if (!session || session.expires <= this.now()) {
@@ -91,11 +98,14 @@ export class ControlPanel {
   }
   private authorized(request: IncomingMessage): Session | undefined {
     const bearer = /^Bearer\s+(.+)$/.exec(request.headers.authorization ?? "")?.[1];
-    if (bearer && equal(bearer, this.options.token)) return { csrf: "", expires: this.now() + 1000 };
+    if (bearer && equal(bearer, this.options.token))
+      return { csrf: "", expires: this.now() + 1000, bearer: true };
     return this.session(request);
   }
   private csrfOk(request: IncomingMessage, session: Session): boolean {
-    if (request.headers.authorization) return true;
+    // CSRF só é dispensado com Bearer válido (sessão bearer), nunca pela
+    // mera presença de um header Authorization qualquer ao lado do cookie.
+    if (session.bearer) return true;
     const csrf = request.headers["x-vectora-csrf"];
     return typeof csrf === "string" && equal(csrf, session.csrf);
   }
@@ -109,7 +119,8 @@ export class ControlPanel {
       "SELECT status,count(*) AS n FROM host_turns GROUP BY status ORDER BY status",
     ).all() as { status: string; n: number }[];
     const identities = this.options.store.listIdentities();
-    const channels = [...new Set(identities.map((identity) => identity.channel))].sort()
+    const channels = [...new Set(identities.map((identity) => identity.channel))]
+      .filter((channel) => KNOWN_CHANNELS.has(channel)).sort()
       .map((channel) => ({
         channel,
         sessions: identities.filter((identity) => identity.channel === channel).length,
@@ -123,7 +134,8 @@ export class ControlPanel {
       mode: this.options.servicesUrl ? "services-configured" : "self-hosted",
       sessions: identities.length,
       turns: Object.fromEntries(turns.map((row) => [row.status, Number(row.n)])),
-      queuedReviews: count("SELECT count(*) AS n FROM review_jobs WHERE status IN ('queued','running')"),
+      queuedReviews: count(
+        "SELECT count(*) AS n FROM vectora_bot_review_jobs WHERE state IN ('pending','running')"),
       undelivered: count("SELECT count(*) AS n FROM host_outbox WHERE delivered=0"),
       channels,
       chat: false,
@@ -160,16 +172,37 @@ export class ControlPanel {
       response.writeHead(200).end(PANEL_HTML); return;
     }
     if (request.method === "POST" && url.pathname === "/api/login") {
+      const remote = request.socket.remoteAddress ?? "unknown";
+      const failures = (this.loginFailures.get(remote) ?? [])
+        .filter((at) => at > this.now() - LOGIN_WINDOW_MS);
+      this.loginFailures.set(remote, failures);
+      if (failures.length >= LOGIN_MAX_FAILURES)
+        return this.json(response, 429, { error: "muitas tentativas; tente mais tarde" });
+      const fail = (status: number, error: string) => {
+        failures.push(this.now());
+        return this.json(response, status, { error });
+      };
       const input = await this.body(request) as { token?: string; accountToken?: string };
+      // O token local do operador é sempre exigido: uma conta Services
+      // válida (inclusive free) nunca substitui a credencial local; ela
+      // entra no máximo como segundo fator opcional.
+      if (!input.token || !equal(input.token, this.options.token))
+        return fail(401, "token inválido");
       let account: string | undefined;
       if (input.accountToken) {
         if (!this.options.servicesUrl) return this.json(response, 400, { error: "Services não configurado" });
         const license = await new ServicesIdentity(this.options.servicesUrl, this.options.fetch)
           .validate(input.accountToken);
-        if (!license.valid) return this.json(response, 401, { error: "conta inválida" });
+        if (!license.valid) return fail(401, "conta inválida");
         account = license.tier ?? "free";
-      } else if (!input.token || !equal(input.token, this.options.token)) {
-        return this.json(response, 401, { error: "token inválido" });
+      }
+      this.loginFailures.delete(remote);
+      for (const [id, existing] of this.sessions)
+        if (existing.expires <= this.now()) this.sessions.delete(id);
+      while (this.sessions.size >= MAX_PANEL_SESSIONS) {
+        const oldest = this.sessions.keys().next().value;
+        if (oldest === undefined) break;
+        this.sessions.delete(oldest);
       }
       const id = randomBytes(32).toString("base64url");
       const csrf = randomBytes(32).toString("base64url");
@@ -184,6 +217,14 @@ export class ControlPanel {
     }
     const session = this.authorized(request);
     if (!session) return this.json(response, 401, { error: "não autorizado" });
+    if (request.method === "POST" && url.pathname === "/api/logout") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const id = this.sessionId(request);
+      if (id) this.sessions.delete(id);
+      response.setHeader("Set-Cookie",
+        "vectora_panel=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+      return this.json(response, 200, { ok: true });
+    }
     if (request.method === "GET" && url.pathname === "/api/status") {
       return this.json(response, 200, this.status());
     }
@@ -222,7 +263,7 @@ pre{white-space:pre-wrap}.muted{color:#cbb9df}
 <strong>Não há chat aqui:</strong> conversas e aprovações continuam no GitHub, WhatsApp, Slack, Discord e Telegram.</p>
 <label>Token local do painel <input id="token" type="password" autocomplete="current-password"></label>
 <label>Token da conta Vectora (opcional) <input id="accountToken" type="password"></label>
-<button id="login">Entrar</button><p id="message" class="muted"></p></section>
+<button id="login">Entrar</button> <button id="logout">Sair</button><p id="message" class="muted"></p></section>
 <section class="card"><h2>Estado</h2><pre id="status">Entre para carregar.</pre></section>
 <section class="card"><h2>Configuração versionada</h2>
 <p class="muted">Segredos nunca entram neste arquivo; tokens continuam no ambiente do operador.</p>
@@ -241,5 +282,6 @@ const $=id=>document.getElementById(id);
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data}
 $("login").onclick=async()=>{try{const r=await api("/api/login",{method:"POST",body:JSON.stringify({token:$("token").value,accountToken:$("accountToken").value||undefined})});csrf=r.csrf;$("message").textContent="Autenticado em modo "+r.mode;$("status").textContent=JSON.stringify(await api("/api/status"),null,2);config=await api("/api/config");fill()}catch(e){$("message").textContent=e.message}};
 function fill(){$("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;$("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";$("language").value=config.language;$("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;$("channels").innerHTML=Object.keys(config.channels).map(name=>'<label><input type="checkbox" data-channel="'+name+'" '+(config.channels[name].enabled?"checked":"")+'> '+name+'</label>').join("")}
+$("logout").onclick=async()=>{try{await api("/api/logout",{method:"POST"});csrf="";$("message").textContent="Sessão encerrada."}catch(e){$("message").textContent=e.message}};
 $("save").onclick=async()=>{try{config.persona={name:$("personaName").value,instructions:$("personaInstructions").value};config.provider={baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};config.language=$("language").value;config.repositories={mode:"selected",names:$("repositories").value.split("\\n").map(x=>x.trim()).filter(Boolean)};config.rules=$("rules").value;document.querySelectorAll("[data-channel]").forEach(el=>config.channels[el.dataset.channel].enabled=el.checked);config=await api("/api/config",{method:"PUT",body:JSON.stringify(config)});$("message").textContent="Configuração salva."}catch(e){$("message").textContent=e.message}};
 </script></body></html>`;

@@ -66,6 +66,17 @@ export class GitHubAppResolver {
     return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
   }
 
+  /** Login do bot derivado do slug do GitHub App (sem depender de env). */
+  async botLogin(): Promise<string> {
+    if (!this.#botLogin) {
+      const jwt = createAppJwt(this.#appId(), this.#key);
+      const app = appSchema.parse(await this.#json(await this.#request("/app", jwt)));
+      this.#botLogin = `${app.slug}[bot]`;
+    }
+    return this.#botLogin;
+  }
+  #appId(): string { return this.options.appId; }
+
   resolve = async (installationId: number, repository: string): Promise<InstallationClient | null> => {
     const normalized = repository.toLowerCase();
     if (!this.#installations.has(installationId) || !this.#repositories.has(normalized)) return null;

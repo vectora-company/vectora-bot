@@ -41,7 +41,8 @@ export async function runCliChat(env: NodeJS.ProcessEnv): Promise<void> {
     },
   };
   options.approvalUsers = [identity.user];
-  const runtime = new HostRuntime(binding, store, channel, options);
+  const runtime = new HostRuntime(binding, store, channel,
+    { ...options, channelName: "cli" });
   async function resolveApprovals() {
     while (approvals.length) {
       const item = approvals.shift()!;

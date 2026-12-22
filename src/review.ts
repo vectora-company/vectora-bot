@@ -50,7 +50,26 @@ export type ReviewTarget = {
   trigger?: ReviewInput["trigger"];
   language?: string;
   rules?: string;
+  authorAssociation?: string;
+  fromFork?: boolean;
+  draft?: boolean;
+  state?: string;
 };
+
+/** Erro terminal: retry não muda o resultado (repo desabilitado, PR fechado, diff grande demais). */
+export class TerminalReviewError extends Error {}
+
+/**
+ * Rebaixamento determinístico: approve com finding high/critical vira
+ * request_changes, independente do que o modelo declarou.
+ */
+export function normalizeReviewResult(result: ReviewResult): ReviewResult {
+  const severe = (result.findings ?? []).some(
+    (finding) => finding.severity === "critical" || finding.severity === "high");
+  if (severe && result.verdict === "approve")
+    return { ...result, verdict: "request_changes" };
+  return result;
+}
 export interface ReviewFinding {
   path: string;
   line: number;
@@ -182,7 +201,7 @@ export async function handleReview(request: Request, host: ReviewHost): Promise<
   }, LEASE_MS / 3);
   heartbeat.unref();
   try {
-    const result = await host.runReview(target, controller.signal);
+    const result = normalizeReviewResult(await host.runReview(target, controller.signal));
     if (controller.signal.aborted || !host.store.renew(key, claim.owner, LEASE_MS)) {
       return Response.json({ error: "lease_lost" }, { status: 409 });
     }
@@ -191,7 +210,9 @@ export async function handleReview(request: Request, host: ReviewHost): Promise<
       return Response.json({ error: "lease_lost" }, { status: 409 });
     }
     return Response.json(receipt);
-  } catch {
+  } catch (error) {
+    if (error instanceof TerminalReviewError)
+      return Response.json({ error: "terminal" }, { status: 403 });
     // Errors may contain provider credentials or source code. Never return them.
     return Response.json({ error: "review_failed" }, { status: 502 });
   } finally {

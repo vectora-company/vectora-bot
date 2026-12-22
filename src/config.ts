@@ -24,6 +24,10 @@ const envSchema = z.object({
   VECTORA_REVIEW_TOKEN: requiredString.optional(),
   VECTORA_SERVICES_URL: url.optional(),
   VECTORA_GITHUB_BOT_LOGIN: z.string().trim().regex(/^[a-zA-Z0-9-]+(\[bot\])?$/).optional(),
+  VECTORA_GITHUB_ALLOWED_ASSOCIATIONS: z.string().trim().min(1)
+    .default("OWNER,MEMBER,COLLABORATOR"),
+  VECTORA_GITHUB_ALLOW_FORKS: z.enum(["true", "false"]).default("false"),
+  VECTORA_GITHUB_MAX_REVIEWS_PER_DAY: z.coerce.number().int().min(0).max(100_000).default(100),
   VECTORA_HOSTED_ACCOUNT_TOKEN: requiredString.optional(),
 });
 
@@ -42,5 +46,11 @@ export function readBotConfig(env: NodeJS.ProcessEnv) {
   if (config.VECTORA_BOT_MODE === "hosted" && (!config.VECTORA_SERVICES_URL || !config.VECTORA_HOSTED_ACCOUNT_TOKEN)) {
     throw new Error("Hosted mode requires Services URL and account token");
   }
-  return { ...config, repositories, installations };
+  const allowedAssociations = config.VECTORA_GITHUB_ALLOWED_ASSOCIATIONS.split(",")
+    .map((value) => value.trim().toUpperCase()).filter(Boolean);
+  if (!allowedAssociations.length ||
+      allowedAssociations.some((value) => !/^[A-Z_]+$/.test(value)))
+    throw new Error("Invalid VECTORA_GITHUB_ALLOWED_ASSOCIATIONS");
+  return { ...config, repositories, installations, allowedAssociations,
+    allowForks: config.VECTORA_GITHUB_ALLOW_FORKS === "true" };
 }

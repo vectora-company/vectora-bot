@@ -95,7 +95,10 @@ chave de idempotência reconciliam replay e publicação parcial.
 | `VECTORA_GITHUB_WEBHOOK_SECRET` | Segredo do webhook do GitHub App |
 | `VECTORA_GITHUB_REPOSITORIES` | Allowlist `owner/repo` separada por vírgulas |
 | `VECTORA_GITHUB_INSTALLATIONS` | IDs numéricos de instalação, separados por vírgulas |
-| `VECTORA_GITHUB_BOT_LOGIN` | Login opcional do bot do App, ex. `vectora[bot]`, para review solicitado e menções |
+| `VECTORA_GITHUB_BOT_LOGIN` | Login opcional do bot do App, ex. `vectora[bot]`, para review solicitado e menções; sem ele, o login é derivado do slug do App |
+| `VECTORA_GITHUB_ALLOWED_ASSOCIATIONS` | `author_association` aceitas para review pago (padrão `OWNER,MEMBER,COLLABORATOR`) |
+| `VECTORA_GITHUB_ALLOW_FORKS` | `true` permite review de PR de fork (padrão `false`) |
+| `VECTORA_GITHUB_MAX_REVIEWS_PER_DAY` | Teto de reviews por repo/instalação em 24h (padrão `100`; `0` sem teto) |
 | `VECTORA_ENGINE_BASE_URL` | Endpoint OpenAI-compatível do modelo do operador |
 | `VECTORA_ENGINE_MODEL` | Nome do modelo nesse endpoint |
 | `VECTORA_ENGINE_API_KEY` | Chave opcional do endpoint de inferência |
@@ -228,9 +231,18 @@ de destino.
 ## Operação, orçamento e varredura
 
 - `VECTORA_BOT_TURNS_PER_DAY` (opcional, inteiro positivo): teto de turnos
-  por sessão em 24 horas, além do limite de 30 mensagens por minuto por
-  sessão. Sem a variável, não há teto diário. A deduplicação de mensagem
-  repetida não consome orçamento.
+  por sessão e por usuário em 24 horas, além do limite de 30 mensagens por
+  minuto por sessão e por usuário. Tetos adicionais opcionais:
+  `VECTORA_BOT_TURNS_PER_DAY_PER_USER`, `..._PER_CHANNEL`,
+  `..._PER_OPERATOR` e `VECTORA_BOT_MESSAGES_PER_MINUTE_PER_USER`. Sem as
+  variáveis, não há teto diário. A deduplicação de mensagem repetida não
+  consome orçamento.
+- Review pago só dispara para autor com `author_association` permitida,
+  PR não-draft e, por padrão, sem fork; `review_requested` só para o login
+  do bot configurado/derivado. Repositório desabilitado na configuração
+  versionada é recusado antes de enfileirar e antes do modelo, e o idioma
+  e as regras da configuração chegam ao review. `approve` com achado
+  `high`/`critical` é rebaixado para `request_changes` deterministicamente.
 - Os canais de conversa (Telegram, WhatsApp, Slack, Discord) rodam uma
   varredura temporal a cada minuto: aprovações vencidas expiram e a outbox
   pendente é entregue sem depender de mensagem nova. Falha numa sessão não
@@ -409,8 +421,10 @@ Por padrão escuta só em `127.0.0.1:8787` e imprime um token local efêmero.
 Fora de loopback, `VECTORA_PANEL_TOKEN` é obrigatório e o painel deve ficar
 atrás de HTTPS/reverse proxy do operador. Variáveis: `VECTORA_PANEL_HOST`,
 `VECTORA_PANEL_PORT`, `VECTORA_PANEL_TOKEN`, `VECTORA_BOT_CONFIG_PATH`,
-`VECTORA_BOT_DB_PATH` e, opcionalmente, `VECTORA_SERVICES_URL` para login com
-token da conta Vectora. Self-hosted funciona sem conta paga.
+`VECTORA_BOT_DB_PATH` e, opcionalmente, `VECTORA_SERVICES_URL`. O login
+sempre exige o token local do operador; o token da conta Vectora, quando
+informado, é apenas um segundo fator opcional e nunca substitui o token
+local. Self-hosted funciona sem conta paga.
 
 O painel configura persona, provider/modelo, canais, idioma, repositórios e
 regras na mesma configuração versionada da CLI e monitora sessões, turnos,

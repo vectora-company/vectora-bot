@@ -19,7 +19,8 @@ import { ServicesIdentity } from "./services-identity.js";
 import { readBotConfig } from "./config.js";
 import { loadBotConfig, resolveRepositoryConfig } from "./bot-config.js";
 import { VERSION } from "./version.js";
-import { startWebhookServer } from "./webhook.js";
+import { associationAllowed, startWebhookServer } from "./webhook.js";
+import { TerminalReviewError } from "./review.js";
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
   const value = env[key]?.trim();
@@ -57,20 +58,47 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
     db.exec("PRAGMA busy_timeout = 5000");
     const store = new SqliteReviewStore(db);
     const queue = new SqliteReviewQueue(db);
+    const policy = { allowedAssociations: config.allowedAssociations, allowForks: config.allowForks };
     const host = { authenticate: async () => false, resolveTarget: async (input: Parameters<typeof github.target>[0]) => {
         if (!await authorizeHosted()) return null;
-        return github.target(input);
+        // Repo desabilitado na config: terminal antes de buscar contexto/modelo.
+        const resolved = resolveRepositoryConfig(declarative, input.repository);
+        if (!resolved.enabled) return null;
+        const target = await github.target(input);
+        if (!target) return null;
+        // Autor/fork/draft conferidos no dado autoritativo antes do gasto.
+        if (target.draft) return null;
+        if (target.authorAssociation !== undefined &&
+            !associationAllowed(target.authorAssociation, policy) &&
+            input.trigger !== "review_requested" && input.trigger !== "mention") return null;
+        if (target.fromFork && !config.allowForks &&
+            input.trigger !== "review_requested" && input.trigger !== "mention") return null;
+        return { ...target, language: resolved.language, rules: resolved.rules };
       },
       publishOnce: (input: Parameters<typeof github.publish>[0], result: Parameters<typeof github.publish>[1],
         key: string) => authorizeHosted().then((allowed) => {
-          if (!allowed) throw new Error("Hosted entitlement is required");
+          if (!allowed) throw new TerminalReviewError("Hosted entitlement is required");
           if (!resolveRepositoryConfig(declarative, input.repository).enabled)
-            throw new Error("Repository is not enabled in bot configuration");
+            throw new TerminalReviewError("Repository is not enabled in bot configuration");
           return github.publish(input, result, key);
-        }), runReview, store };
+        }), runReview: async (target: Parameters<typeof runReview>[0], signal: AbortSignal) => {
+          if (!resolveRepositoryConfig(declarative, target.repository).enabled)
+            throw new TerminalReviewError("Repository is not enabled in bot configuration");
+          return runReview(target, signal);
+        }, store };
+    let botLogin = config.VECTORA_GITHUB_BOT_LOGIN;
+    if (!botLogin) {
+      try { botLogin = await app.botLogin(); }
+      catch { console.error("Vectora Bot: não foi possível derivar o login do bot; review_requested desativado"); }
+    }
     const server = startWebhookServer({ secret, port, hostname: config.VECTORA_WEBHOOK_HOST,
       ...(env.VECTORA_REVIEW_TOKEN?.trim() ? { reviewToken: env.VECTORA_REVIEW_TOKEN.trim() } : {}),
-      ...(config.VECTORA_GITHUB_BOT_LOGIN ? { botLogin: config.VECTORA_GITHUB_BOT_LOGIN } : {}),
+      ...(botLogin ? { botLogin } : {}),
+      allowedAssociations: config.allowedAssociations,
+      allowForks: config.allowForks,
+      maxReviewsPerDay: config.VECTORA_GITHUB_MAX_REVIEWS_PER_DAY,
+      isRepositoryEnabled: (repository) =>
+        resolveRepositoryConfig(declarative, repository).enabled,
       host, queue });
     const stopWorker = startReviewWorker(queue, host);
     let closing: Promise<void> | undefined;

@@ -104,7 +104,10 @@ export async function runCliWhatsApp(
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
     ...turnBudgetFromEnv(env),
   };
-  const runtime = new HostRuntime(binding, store, channel, options);
+  const runtime = new HostRuntime(binding, store, channel, {
+    ...options, channelName: "whatsapp",
+    authorizeIdentity: (identity) => channel.isAuthorizedIdentity(identity),
+  });
   channel.attach({
     receive: (message) => runtime.receive(message),
     approve: (answer) => runtime.approve(answer),
