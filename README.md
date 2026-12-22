@@ -35,7 +35,7 @@ bot estão em [docs/architecture.md](docs/architecture.md).
 
 ## Instalação
 
-Pré-requisitos: Node.js 24+, Git, Rust/Cargo 1.95+ (via
+Pré-requisitos: Node.js 24+, Bun 1.4+, Git, Rust/Cargo 1.95+ (via
 [rustup](https://rustup.rs)) e `protoc` para compilar o binding da Engine.
 A Engine ainda não foi publicada no Cargo/npm, então o Bot a consome como
 biblioteca do checkout irmão `../engine`, o mesmo mecanismo do Vectora
@@ -50,6 +50,8 @@ workspace/
 ```bash
 git clone https://github.com/vectora-company/engine.git
 git clone https://github.com/vectora-company/vectora-bot.git
+# Engine na revisão compatível fixada (ENGINE_REV da CI e do Dockerfile):
+git -C engine checkout "$(grep -oE 'ENGINE_REV: [0-9a-f]{40}' vectora-bot/.github/workflows/ci.yml | cut -d' ' -f2)"
 
 # compilar o binding da Engine uma vez
 npm --prefix engine/bindings/typescript install --ignore-scripts
@@ -75,11 +77,16 @@ dependência normal de registry.
 
 ## Estado atual
 
-O servidor de review de PR no GitHub, com eventos de review solicitado,
-checks falhando e menções autorizadas, contexto de arquivos/testes/checks e
-review formal com comentários inline, e o canal Telegram são funcionais.
-Os demais canais e o painel estão sendo implementados em fases empilhadas,
-conforme [docs/architecture.md](docs/architecture.md).
+Funcionais: review de PR no GitHub (review solicitado, checks falhando,
+menções autorizadas, contexto de arquivos/testes/checks, review formal com
+comentários inline e política de gasto por autor/fork/draft/teto diário),
+canais Telegram, WhatsApp, Slack e Discord com allowlist, aprovações e
+inbox durável, chat local e painel de controle sem chat (token local do
+operador obrigatório). Persona, provider/modelo, perfis com fallback
+ordenado, embeddings, transcrição de áudio, orçamento de tokens e canais
+vivem na configuração versionada e são recarregados sem reiniciar (exceto
+habilitar/desabilitar canal). Arquitetura e lacunas conhecidas em
+[docs/architecture.md](docs/architecture.md).
 
 ## Uso
 
@@ -89,7 +96,16 @@ suba o servidor:
 ```bash
 vectora-bot config-check   # valida a configuração sem rede
 vectora-bot serve          # webhook + fila de reviews (padrão sem comando)
+vectora-bot chat           # chat local com sessões e aprovações
 vectora-bot telegram       # canal Telegram (long polling, allowlist)
+vectora-bot whatsapp       # canal WhatsApp direto (sessão pareada local)
+vectora-bot slack          # canal Slack (Socket Mode direto)
+vectora-bot discord        # canal Discord (Gateway direto)
+vectora-bot panel          # painel de controle local (sem chat)
+vectora-bot identity       # valida token Vectora contra o Services
+vectora-bot engine         # checkout, snapshot de contratos e binding
+vectora-bot backup <path>  # backup online verificado do ledger SQLite
+vectora-bot restore <path> # restaura o ledger a partir de backup verificado
 ```
 
 A referência completa — variáveis, rotas HTTP, GitHub Action, Docker,
@@ -119,8 +135,9 @@ bun run dev     # servidor a partir do código-fonte
 
 ## Estrutura
 
-- `src/cli.ts` — comandos: `serve`, `config-check`, `identity`, `engine`,
-  `chat`, `--help`, `--version`.
+- `src/cli.ts` — comandos: `serve`, `chat`, `telegram`, `whatsapp`, `slack`,
+  `discord`, `panel`, `config-check`, `identity`, `engine`, `backup`,
+  `restore`, `--help`, `--version`.
 - `src/webhook.ts` — rotas HTTP: `POST /webhooks/github`, `POST /v1/reviews`,
   `GET /v1/reviews/{key}`, `GET /healthz`.
 - `src/review-queue.ts` e `src/review-store.ts` — fila durável e leases em SQLite.

@@ -10,6 +10,11 @@ import {
   normalizeWhatsAppUser,
   type WhatsAppSocket,
 } from "./whatsapp-channel.js";
+import {
+  assertChannelEnabled, effectiveAllowedThreads, effectiveAllowedUsers,
+  hostOptionsFromConfig, loadDeclarativeConfig, resolveEnvSecrets, startConfigReload,
+} from "./operator-config.js";
+
 
 const list = z.string().trim().min(1).transform((value) =>
   [...new Set(value.split(",").map((part) => part.trim()).filter(Boolean))]);
@@ -81,10 +86,15 @@ const defaultSleep = (ms: number, signal: AbortSignal) => new Promise<void>((res
 
 /** Canal WhatsApp ponta a ponta: socket direto do operador, sem relay. */
 export async function runCliWhatsApp(
-  env: NodeJS.ProcessEnv,
+  rawEnv: NodeJS.ProcessEnv,
   deps: CliWhatsAppDeps = {},
 ): Promise<void> {
+  const env = resolveEnvSecrets(rawEnv);
   const config = parseWhatsAppConfig(env);
+  const declarative = loadDeclarativeConfig(env);
+  assertChannelEnabled(declarative, "whatsapp");
+  const allowedUsers = effectiveAllowedUsers(declarative, "whatsapp", config.VECTORA_WHATSAPP_ALLOWED_USERS);
+  const allowedChats = effectiveAllowedThreads(declarative, "whatsapp", config.VECTORA_WHATSAPP_ALLOWED_CHATS);
   const log = deps.log ?? ((message: string) => console.log(message));
   const baileys = await (deps.loadBaileys ?? loadBaileys)();
   const { binding } = await loadHostEngine(env);
@@ -92,22 +102,22 @@ export async function runCliWhatsApp(
   const channel = new WhatsAppChannel({
     store,
     operator: config.VECTORA_BOT_OPERATOR,
-    allowedUsers: config.VECTORA_WHATSAPP_ALLOWED_USERS,
-    ...(config.VECTORA_WHATSAPP_ALLOWED_CHATS
-      ? { allowedChats: config.VECTORA_WHATSAPP_ALLOWED_CHATS.map(normalizeWhatsAppChat) } : {}),
+    allowedUsers,
+    ...(allowedChats ? { allowedChats: allowedChats.map(normalizeWhatsAppChat) } : {}),
     log: (message) => console.error(message),
     ...(baileys.downloadMediaMessage
       ? { downloadAudio: (message) => baileys.downloadMediaMessage!(message, "buffer", {}) }
       : {}),
   });
-  const options: HostOptions = {
+  const baseOptions = {
     operator: config.VECTORA_BOT_OPERATOR,
     baseUrl: config.VECTORA_ENGINE_BASE_URL,
     model: config.VECTORA_ENGINE_MODEL,
-    approvalUsers: config.VECTORA_WHATSAPP_ALLOWED_USERS.map(normalizeWhatsAppUser),
+    approvalUsers: allowedUsers.map(normalizeWhatsAppUser),
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
     ...turnBudgetFromEnv(env),
   };
+  const options: HostOptions = hostOptionsFromConfig(declarative, env, baseOptions);
   const runtime = new HostRuntime(binding, store, channel, {
     ...options, channelName: "whatsapp",
     authorizeIdentity: (identity) => channel.isAuthorizedIdentity(identity),
@@ -128,6 +138,13 @@ export async function runCliWhatsApp(
   try { chmodSync(authDir, 0o700); } catch { /* Windows ACLs differ. */ }
   let backoffMs = 1000;
   const stopSweep = runtime.startSweep();
+  const stopReload = startConfigReload(env, (next) => {
+    const users = effectiveAllowedUsers(next, "whatsapp", config.VECTORA_WHATSAPP_ALLOWED_USERS);
+    channel.setAllowedUsers(users,
+      effectiveAllowedThreads(next, "whatsapp", config.VECTORA_WHATSAPP_ALLOWED_CHATS));
+    runtime.updateOptions(hostOptionsFromConfig(next, env,
+      { ...baseOptions, approvalUsers: users.map(normalizeWhatsAppUser) }));
+  });
   try {
     for (const identity of store.listIdentities({ channel: "whatsapp", operator: config.VECTORA_BOT_OPERATOR })) {
       if (!channel.isAuthorizedIdentity(identity)) continue;
@@ -194,6 +211,7 @@ export async function runCliWhatsApp(
     await channel.drain();
   } finally {
     stopSweep();
+    stopReload();
     if (!deps.signal) {
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);

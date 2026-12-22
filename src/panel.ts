@@ -239,7 +239,10 @@ export class ControlPanel {
     if (request.method === "PUT" && url.pathname === "/api/config") {
       if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
       const config = migrateBotConfig(await this.body(request));
-      return this.json(response, 200, saveBotConfig(this.options.configPath, config));
+      const saved = saveBotConfig(this.options.configPath, config);
+      return this.json(response, 200, { ...saved,
+        notice: "Configuração salva. Serve e canais recarregam em até 1 minuto; " +
+          "habilitar/desabilitar canal exige reiniciar o comando do canal." });
     }
     return this.json(response, 404, { error: "rota não encontrada" });
   }
@@ -277,7 +280,14 @@ pre{white-space:pre-wrap}.muted{color:#cbb9df}
 <label>Base URL do provider <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
 <label>Modelo <input id="providerModel"></label>
 <label>Idioma <input id="language"></label>
+<label>Modo de repositórios <select id="repositoriesMode">
+<option value="all">all — todos os da instalação</option>
+<option value="selected">selected — só os listados</option></select></label>
 <label>Repositórios, um por linha <textarea id="repositories" rows="6"></textarea></label>
+<label>Orçamento de tokens/dia (vazio = sem teto) <input id="tokensPerDay" type="number" min="1"></label>
+<label>Orçamento de tokens/dia por usuário <input id="tokensPerDayPerUser" type="number" min="1"></label>
+<p class="muted">Perfis de provider, fallback ordenado, embeddings e transcrição vivem neste mesmo
+arquivo versionado (provider.profiles/fallback, embeddings, transcription); chaves só do ambiente.</p>
 <label>Regras globais <textarea id="rules" rows="6"></textarea></label>
 <div id="channels"></div>
 <button id="save">Salvar configuração</button></section>
@@ -286,7 +296,7 @@ let csrf="", config=null;
 const $=id=>document.getElementById(id);
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data}
 $("login").onclick=async()=>{try{const r=await api("/api/login",{method:"POST",body:JSON.stringify({token:$("token").value,accountToken:$("accountToken").value||undefined})});csrf=r.csrf;$("message").textContent="Autenticado em modo "+r.mode;$("status").textContent=JSON.stringify(await api("/api/status"),null,2);config=await api("/api/config");fill()}catch(e){$("message").textContent=e.message}};
-function fill(){$("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;$("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";$("language").value=config.language;$("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;$("channels").innerHTML=Object.keys(config.channels).map(name=>'<label><input type="checkbox" data-channel="'+name+'" '+(config.channels[name].enabled?"checked":"")+'> '+name+'</label>').join("")}
+function fill(){$("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;$("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";$("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;$("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;$("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";$("channels").innerHTML=Object.keys(config.channels).map(name=>'<label><input type="checkbox" data-channel="'+name+'" '+(config.channels[name].enabled?"checked":"")+'> '+name+' habilitado</label><label>Usuários permitidos em '+name+', um por linha (vazio = ambiente)<textarea data-allowed="'+name+'" rows="3">'+config.channels[name].allowedUsers.join("\\n")+'</textarea></label>').join("")}
 $("logout").onclick=async()=>{try{await api("/api/logout",{method:"POST"});csrf="";$("message").textContent="Sessão encerrada."}catch(e){$("message").textContent=e.message}};
-$("save").onclick=async()=>{try{config.persona={name:$("personaName").value,instructions:$("personaInstructions").value};config.provider={baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};config.language=$("language").value;config.repositories={mode:"selected",names:$("repositories").value.split("\\n").map(x=>x.trim()).filter(Boolean)};config.rules=$("rules").value;document.querySelectorAll("[data-channel]").forEach(el=>config.channels[el.dataset.channel].enabled=el.checked);config=await api("/api/config",{method:"PUT",body:JSON.stringify(config)});$("message").textContent="Configuração salva."}catch(e){$("message").textContent=e.message}};
+$("save").onclick=async()=>{try{config.persona={name:$("personaName").value,instructions:$("personaInstructions").value};config.provider={...config.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};config.language=$("language").value;config.repositories={mode:$("repositoriesMode").value,names:$("repositories").value.split("\\n").map(x=>x.trim()).filter(Boolean)};config.rules=$("rules").value;config.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};document.querySelectorAll("[data-channel]").forEach(el=>config.channels[el.dataset.channel].enabled=el.checked);document.querySelectorAll("[data-allowed]").forEach(el=>config.channels[el.dataset.allowed].allowedUsers=el.value.split("\\n").map(x=>x.trim()).filter(Boolean));config=await api("/api/config",{method:"PUT",body:JSON.stringify(config)});$("message").textContent=config.notice||"Configuração salva."}catch(e){$("message").textContent=e.message}};
 </script></body></html>`;

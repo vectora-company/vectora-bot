@@ -8,6 +8,7 @@ import type { ChannelAdapter, ChannelApproval, ChannelIdentity } from "./channel
 import { loadHostEngine } from "./engine-loader.js";
 import { HostRuntime, turnBudgetFromEnv, type HostOptions } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
+import { hostOptionsFromConfig, loadDeclarativeConfig, resolveEnvSecrets } from "./operator-config.js";
 
 const chatConfig = z.object({
   VECTORA_ENGINE_MODEL: z.string().trim().min(1),
@@ -19,13 +20,16 @@ const chatConfig = z.object({
   VECTORA_CHAT_THREAD: z.string().trim().min(1).default("default"),
 });
 
-export async function runCliChat(env: NodeJS.ProcessEnv): Promise<void> {
+export async function runCliChat(rawEnv: NodeJS.ProcessEnv): Promise<void> {
+  const env = resolveEnvSecrets(rawEnv);
   const parsed = chatConfig.safeParse(env);
   if (!parsed.success) throw new Error("Configuração de chat inválida: " +
     parsed.error.issues.map((i) => i.path.join(".")).join(", "));
   const config = parsed.data;
-  const options: HostOptions = { operator: "local", baseUrl: config.VECTORA_ENGINE_BASE_URL, model: config.VECTORA_ENGINE_MODEL,
-    ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}), ...turnBudgetFromEnv(env) };
+  const options: HostOptions = hostOptionsFromConfig(loadDeclarativeConfig(env), env,
+    { operator: "local", baseUrl: config.VECTORA_ENGINE_BASE_URL, model: config.VECTORA_ENGINE_MODEL,
+      ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
+      ...turnBudgetFromEnv(env) });
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
   const terminal = createInterface({ input: process.stdin, output: process.stdout });

@@ -59,8 +59,8 @@ interface ApprovalRow {
 export class SlackChannel implements ChannelAdapter {
   private handlers: SlackHandlers | undefined;
   private botUserId: string | undefined;
-  private readonly allowedUsers: Set<string>;
-  private readonly allowedChannels: Set<string>;
+  private allowedUsers: Set<string>;
+  private allowedChannels: Set<string>;
   private readonly chains = new Map<string, Promise<void>>();
   private readonly inFlight = new Set<Promise<void>>();
   private readonly dispatching = new Set<string>();
@@ -93,6 +93,12 @@ export class SlackChannel implements ChannelAdapter {
   }
 
   private stopInboxRetry: (() => void) | undefined;
+  /** Allowlist recarregada da configuração sem reiniciar o canal. */
+  setAllowedUsers(users: readonly string[], channels?: readonly string[]): void {
+    if (!users.length) throw new Error("Allowlist de usuários vazia");
+    this.allowedUsers = new Set(users);
+    if (channels) this.allowedChannels = new Set(channels);
+  }
   attach(handlers: SlackHandlers): void {
     this.handlers = handlers;
     this.stopInboxRetry ??= startInboxRetry(() => this.dispatchPending());

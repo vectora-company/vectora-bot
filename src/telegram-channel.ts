@@ -62,8 +62,8 @@ interface ApprovalRow {
 
 export class TelegramChannel implements ChannelAdapter {
   private handlers: TelegramHandlers | undefined;
-  private readonly allowedUsers: Set<string>;
-  private readonly allowedChats: Set<string>;
+  private allowedUsers: Set<string>;
+  private allowedChats: Set<string>;
   private readonly approvalTtlMs: number;
   private readonly maxConcurrent: number;
   private readonly pollTimeoutSeconds: number;
@@ -106,6 +106,11 @@ export class TelegramChannel implements ChannelAdapter {
     this.prune();
   }
 
+  setAllowedUsers(users: readonly string[], chats?: readonly string[]): void {
+    if (!users.length) throw new Error("Allowlist de usuários do Telegram vazia");
+    this.allowedUsers = new Set(users);
+    if (chats) this.allowedChats = new Set(chats);
+  }
   private stopInboxRetry: (() => void) | undefined;
   attach(handlers: TelegramHandlers): void {
     this.handlers = handlers;

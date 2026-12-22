@@ -22,11 +22,13 @@ WORKDIR /workspace/vectora-bot
 RUN bun install --frozen-lockfile --ignore-scripts && VECTORA_ENGINE_PATH=/workspace/engine bun run bot:package
 
 FROM node:24-bookworm-slim
-ENV NODE_ENV=production VECTORA_WEBHOOK_HOST=0.0.0.0 VECTORA_WEBHOOK_PORT=3000 VECTORA_BOT_DB_PATH=/data/vectora-bot.sqlite
+ENV NODE_ENV=production VECTORA_WEBHOOK_HOST=0.0.0.0 VECTORA_WEBHOOK_PORT=3000 VECTORA_BOT_DB_PATH=/data/vectora-bot.sqlite VECTORA_BOT_CONFIG_PATH=/data/vectora-bot.json
 WORKDIR /app
 COPY --from=build /workspace/vectora-bot/.vectora-build/vectora-bot/ /app/
 RUN mkdir /data && chown node:node /data
 USER node
 EXPOSE 3000
 VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.VECTORA_WEBHOOK_PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["node", "/app/bin/vectora-bot.js"]

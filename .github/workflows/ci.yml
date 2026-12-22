@@ -29,21 +29,21 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_RELEASE_DEBUG: 0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: vectora-bot
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: vectora-company/engine
           ref: ${{ env.ENGINE_REV }}
           path: engine
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
       - name: Install Protocol Buffers compiler
         run: |
           sudo apt-get update
@@ -62,7 +62,7 @@ jobs:
         env:
           VECTORA_TEST_ENGINE: "1"
         run: bun run check
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
       - name: Validate repository tasks and hooks
@@ -93,12 +93,30 @@ jobs:
           bun run bot:package
           node .vectora-build/vectora-bot/bin/vectora-bot.js --version
           node .vectora-build/vectora-bot/bin/vectora-bot.js engine
+      - name: Smoke standalone isolado em diretório limpo
+        working-directory: vectora-bot
+        run: |
+          clean="$(mktemp -d)"
+          cp -r .vectora-build/vectora-bot "$clean/bot"
+          cd "$clean/bot"
+          test -f NOTICE && test -f assets/banner.svg
+          node bin/vectora-bot.js --version
+          node bin/vectora-bot.js engine
+          node --input-type=module -e "await import('@whiskeysockets/baileys'); console.log('baileys ok')"
+          VECTORA_PANEL_TOKEN=ci-panel-token-0123456789 VECTORA_PANEL_PORT=18787 \
+          VECTORA_BOT_DB_PATH="$clean/bot.sqlite" VECTORA_BOT_CONFIG_PATH="$clean/config.json" \
+            node bin/vectora-bot.js panel & panel_pid=$!
+          trap 'kill $panel_pid' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18787/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18787/ | grep -q "Painel de controle"
+          curl -fsS http://127.0.0.1:18787/assets/banner.svg | grep -qi "<svg"
+          kill $panel_pid
 
   container:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build container
         run: docker build -t vectora-bot:ci .
       - name: Smoke-test container CLI

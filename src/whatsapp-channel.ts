@@ -109,8 +109,8 @@ interface ApprovalRow {
 export class WhatsAppChannel implements ChannelAdapter {
   private socket: WhatsAppSocket | undefined;
   private handlers: WhatsAppHandlers | undefined;
-  private readonly allowedUsers: Set<string>;
-  private readonly allowedChats: Set<string>;
+  private allowedUsers: Set<string>;
+  private allowedChats: Set<string>;
   private readonly chains = new Map<string, Promise<void>>();
   private readonly inFlight = new Set<Promise<void>>();
   private readonly dispatching = new Set<string>();
@@ -140,6 +140,12 @@ export class WhatsAppChannel implements ChannelAdapter {
     this.prune();
   }
 
+  setAllowedUsers(users: readonly string[], chats?: readonly string[]): void {
+    const normalized = new Set(users.map(normalizeWhatsAppUser).filter(Boolean));
+    if (!normalized.size) throw new Error("Allowlist de usuários do WhatsApp vazia");
+    this.allowedUsers = normalized;
+    if (chats) this.allowedChats = new Set(chats.map(normalizeWhatsAppChat).filter(Boolean));
+  }
   private stopInboxRetry: (() => void) | undefined;
   attach(handlers: WhatsAppHandlers): void {
     this.handlers = handlers;

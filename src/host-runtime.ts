@@ -60,9 +60,13 @@ export class HostRuntime {
   /** Mutex por sessão: sweep e pump concorrentes não entregam duplicado. */
   private readonly pumpChains = new Map<string, Promise<void>>();
   constructor(private readonly engine: HostEngine, private readonly store: SessionStore,
-    private readonly channel: ChannelAdapter, private readonly options: HostOptions) {
+    private readonly channel: ChannelAdapter, private options: HostOptions) {
     if (options.persona && options.persona.length > 4096) throw new Error("Persona excede o limite");
     this.tools = hostTools(engine.toolContractVersion());
+  }
+  /** Recarrega opções (persona/provider/fallback/orçamento) sem reiniciar. */
+  updateOptions(options: Partial<HostOptions>): void {
+    this.options = { ...this.options, ...options };
   }
   private assertOperator(identity: ChannelIdentity) {
     if (!this.options.operator.trim() || identity.operator !== this.options.operator)

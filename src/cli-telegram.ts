@@ -5,6 +5,11 @@ import { HostRuntime, turnBudgetFromEnv, type HostOptions } from "./host-runtime
 import { SessionStore } from "./session-store.js";
 import { HttpTelegramApi, type TelegramApi } from "./telegram-api.js";
 import { TelegramChannel } from "./telegram-channel.js";
+import {
+  assertChannelEnabled, effectiveAllowedThreads, effectiveAllowedUsers,
+  hostOptionsFromConfig, loadDeclarativeConfig, resolveEnvSecrets, startConfigReload,
+} from "./operator-config.js";
+
 
 const idList = (signed: boolean) =>
   z.string().trim().min(1).transform((value, ctx) => {
@@ -49,17 +54,23 @@ export interface CliTelegramDeps {
 }
 
 /** Canal Telegram ponta a ponta: long polling direto, sem relay/webhook. */
-export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDeps = {}): Promise<void> {
+export async function runCliTelegram(rawEnv: NodeJS.ProcessEnv, deps: CliTelegramDeps = {}): Promise<void> {
+  const env = resolveEnvSecrets(rawEnv);
   const config = parseTelegramConfig(env);
+  const declarative = loadDeclarativeConfig(env);
+  assertChannelEnabled(declarative, "telegram");
+  const allowedUsers = effectiveAllowedUsers(declarative, "telegram", config.VECTORA_TELEGRAM_ALLOWED_USERS);
+  const allowedChats = effectiveAllowedThreads(declarative, "telegram", config.VECTORA_TELEGRAM_ALLOWED_CHATS);
   const log = deps.log ?? ((message: string) => console.log(message));
-  const options: HostOptions = {
+  const baseOptions = {
     operator: config.VECTORA_BOT_OPERATOR,
     baseUrl: config.VECTORA_ENGINE_BASE_URL,
     model: config.VECTORA_ENGINE_MODEL,
-    approvalUsers: config.VECTORA_TELEGRAM_ALLOWED_USERS,
+    approvalUsers: allowedUsers,
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
     ...turnBudgetFromEnv(env),
   };
+  const options: HostOptions = hostOptionsFromConfig(declarative, env, baseOptions);
   const api = deps.api ?? new HttpTelegramApi(config.VECTORA_TELEGRAM_BOT_TOKEN);
   const me = await api.getMe(deps.signal);
   if (!me.is_bot) throw new Error("O token do Telegram não pertence a um bot");
@@ -71,8 +82,8 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     operator: config.VECTORA_BOT_OPERATOR,
     botId: String(me.id),
     ...(me.username ? { botUsername: me.username } : {}),
-    allowedUsers: config.VECTORA_TELEGRAM_ALLOWED_USERS,
-    ...(config.VECTORA_TELEGRAM_ALLOWED_CHATS ? { allowedChats: config.VECTORA_TELEGRAM_ALLOWED_CHATS } : {}),
+    allowedUsers,
+    ...(allowedChats ? { allowedChats } : {}),
     log: (message) => console.error(message),
   });
   const runtime = new HostRuntime(binding, store, channel, {
@@ -91,6 +102,12 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     process.once("SIGTERM", stop);
   }
   const stopSweep = runtime.startSweep();
+  const stopReload = startConfigReload(env, (next) => {
+    const users = effectiveAllowedUsers(next, "telegram", config.VECTORA_TELEGRAM_ALLOWED_USERS);
+    channel.setAllowedUsers(users,
+      effectiveAllowedThreads(next, "telegram", config.VECTORA_TELEGRAM_ALLOWED_CHATS));
+    runtime.updateOptions(hostOptionsFromConfig(next, env, { ...baseOptions, approvalUsers: users }));
+  });
   try {
     // Retoma entregas pendentes e reapresenta aprovações das sessões já
     // conhecidas. Turno interrompido fica em recuperação manual: ele é
@@ -110,6 +127,7 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     await channel.run(signal);
   } finally {
     stopSweep();
+    stopReload();
     if (!deps.signal) {
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);

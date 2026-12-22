@@ -13,7 +13,7 @@ const payload = JSON.stringify({ action: "opened", installation: { id: 7 },
   repository: { full_name: "owner/repo" },
   pull_request: { number: 2, author_association: "OWNER", head: { sha } } });
 function headers(body = payload) {
-  return { "x-hub-signature-256": `sha256=${createHmac("sha256", "hook-secret").update(body).digest("hex")}`,
+  return { "x-hub-signature-256": `sha256=${createHmac("sha256", "hook-secret-0123456789").update(body).digest("hex")}`,
     "x-github-event": "pull_request", "x-github-delivery": "delivery-1" };
 }
 function host(): ReviewHost {
@@ -34,13 +34,13 @@ describe("GitHub webhook", () => {
     dbs.push(db);
     const h = { ...host(), store: new SqliteReviewStore(db) };
     const queue = new SqliteReviewQueue(db);
-    const server = startWebhookServer({ host: h, queue, secret: "hook-secret", reviewToken: "review-secret", port: 0 });
+    const server = startWebhookServer({ host: h, queue, secret: "hook-secret-0123456789", reviewToken: "review-secret-0123456789", port: 0 });
     try {
       if (!server.listening) await new Promise<void>((resolve) => server.once("listening", resolve));
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Missing address");
       const base = `http://127.0.0.1:${address.port}/v1/reviews`;
-      const headers = { authorization: "Bearer review-secret" };
+      const headers = { authorization: "Bearer review-secret-0123456789" };
       const response = await fetch(base, { method: "POST", headers, body: JSON.stringify({
         version: 1, installationId: 7, repository: "owner/repo", pullRequest: 2, headSha: sha, deliveryId: "run-1",
       }) });
@@ -61,8 +61,8 @@ describe("GitHub webhook", () => {
     const queue = new SqliteReviewQueue(db);
     const request = () => new Request("http://localhost", { method: "POST", headers: headers(), body: payload });
     expect((await handleGitHubWebhook(request(), "wrong", h, queue)).status).toBe(401);
-    expect((await handleGitHubWebhook(request(), "hook-secret", h, queue)).status).toBe(202);
-    expect((await handleGitHubWebhook(request(), "hook-secret", h, queue)).status).toBe(202);
+    expect((await handleGitHubWebhook(request(), "hook-secret-0123456789", h, queue)).status).toBe(202);
+    expect((await handleGitHubWebhook(request(), "hook-secret-0123456789", h, queue)).status).toBe(202);
     expect(h.runReview).not.toHaveBeenCalled();
     expect(queue.claim()).not.toBeNull();
     expect(queue.claim()).toBeNull();
@@ -70,14 +70,14 @@ describe("GitHub webhook", () => {
   it("rejects invalid signatures and deduplicates valid deliveries", async () => {
     const h = host();
     const req = (body = payload) => new Request("http://localhost", { method: "POST", headers: headers(), body });
-    expect((await handleGitHubWebhook(req(payload + " "), "hook-secret", h)).status).toBe(401);
+    expect((await handleGitHubWebhook(req(payload + " "), "hook-secret-0123456789", h)).status).toBe(401);
     expect(h.resolveTarget).not.toHaveBeenCalled();
-    expect((await handleGitHubWebhook(req(), "hook-secret", h)).status).toBe(200);
-    expect((await handleGitHubWebhook(req(), "hook-secret", h)).status).toBe(200);
+    expect((await handleGitHubWebhook(req(), "hook-secret-0123456789", h)).status).toBe(200);
+    expect((await handleGitHubWebhook(req(), "hook-secret-0123456789", h)).status).toBe(200);
     expect(h.runReview).toHaveBeenCalledTimes(1);
   });
   it("serves the webhook over HTTP", async () => {
-    const server = startWebhookServer({ host: host(), secret: "hook-secret", port: 0 });
+    const server = startWebhookServer({ host: host(), secret: "hook-secret-0123456789", port: 0 });
     try {
       if (!server.listening) await new Promise<void>((resolve, reject) => {
         server.once("listening", resolve); server.once("error", reject);
@@ -98,7 +98,7 @@ describe("GitHub webhook", () => {
   });
   it("requires explicit opt-in and a dedicated bearer for the review API", async () => {
     const h = host();
-    const server = startWebhookServer({ host: h, secret: "hook-secret", reviewToken: "review-secret", port: 0 });
+    const server = startWebhookServer({ host: h, secret: "hook-secret-0123456789", reviewToken: "review-secret-0123456789", port: 0 });
     try {
       if (!server.listening) await new Promise<void>((resolve) => server.once("listening", resolve));
       const address = server.address();
@@ -108,9 +108,9 @@ describe("GitHub webhook", () => {
       const send = (token: string) => fetch(`http://127.0.0.1:${address.port}/v1/reviews`, {
         method: "POST", body, headers: { authorization: `Bearer ${token}` },
       });
-      expect((await send("hook-secret")).status).toBe(401);
+      expect((await send("hook-secret-0123456789")).status).toBe(401);
       expect(h.resolveTarget).not.toHaveBeenCalled();
-      expect((await send("review-secret")).status).toBe(200);
+      expect((await send("review-secret-0123456789")).status).toBe(200);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
@@ -158,18 +158,18 @@ describe("política de gasto do webhook", () => {
         repository: { full_name: "owner/repo" },
         pull_request: { number: prNumber, author_association: "OWNER", head: { sha } } });
       return new Request("http://localhost", { method: "POST", body, headers: {
-        "x-hub-signature-256": `sha256=${createHmac("sha256", "hook-secret").update(body).digest("hex")}`,
+        "x-hub-signature-256": `sha256=${createHmac("sha256", "hook-secret-0123456789").update(body).digest("hex")}`,
         "x-github-event": "pull_request", "x-github-delivery": delivery } });
     };
-    expect((await handleGitHubWebhook(request("d1", 2), "hook-secret", h, queue,
+    expect((await handleGitHubWebhook(request("d1", 2), "hook-secret-0123456789", h, queue,
       { isRepositoryEnabled: () => false })).status).toBe(200);
     expect(queue.claim()).toBeNull();
-    expect((await handleGitHubWebhook(request("d1", 2), "hook-secret", h, queue,
+    expect((await handleGitHubWebhook(request("d1", 2), "hook-secret-0123456789", h, queue,
       { maxReviewsPerDay: 1 })).status).toBe(202);
     // Mesmo job de novo não estoura o teto (idempotente).
-    expect((await handleGitHubWebhook(request("d2", 2), "hook-secret", h, queue,
+    expect((await handleGitHubWebhook(request("d2", 2), "hook-secret-0123456789", h, queue,
       { maxReviewsPerDay: 1 })).status).toBe(202);
-    expect((await handleGitHubWebhook(request("d3", 3), "hook-secret", h, queue,
+    expect((await handleGitHubWebhook(request("d3", 3), "hook-secret-0123456789", h, queue,
       { maxReviewsPerDay: 1 })).status).toBe(429);
   });
 });
@@ -203,9 +203,9 @@ describe("menção e recibo", () => {
     });
     const response = await handleGitHubWebhook(new Request("http://localhost", {
       method: "POST", body, headers: {
-        "x-hub-signature-256": `sha256=${createHmac("sha256", "hook-secret").update(body).digest("hex")}`,
+        "x-hub-signature-256": `sha256=${createHmac("sha256", "hook-secret-0123456789").update(body).digest("hex")}`,
         "x-github-event": "issue_comment", "x-github-delivery": "d-mention" },
-    }), "hook-secret", h, queue, { botLogin: "vectora-bot[bot]" });
+    }), "hook-secret-0123456789", h, queue, { botLogin: "vectora-bot[bot]" });
     expect(response.status).toBe(202);
     const { key } = await response.json() as { key: string };
     const job = queue.claim()!;
