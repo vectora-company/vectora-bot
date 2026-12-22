@@ -1,25 +1,30 @@
 {
   "name": "@vectora/bot",
   "version": "0.1.0",
-  "description": "Vectora Bot: self-hosted agent in your channels (GitHub, WhatsApp, Slack, Discord) with your own model, powered by the Vectora Engine",
+  "description": "Vectora Bot: self-hosted AI agent for GitHub, WhatsApp, Slack, Discord and Telegram, running your own model through the Vectora Engine",
   "license": "AGPL-3.0-only",
   "author": "Bruno Soares <kaffyn.tech@gmail.com>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vectora-company/vectora-bot.git"
   },
-  "homepage": "https://github.com/vectora-company/vectora-bot#readme",
+  "homepage": "https://docs.vectora.company/pt/vectora-bot/",
   "bugs": {
     "url": "https://github.com/vectora-company/vectora-bot/issues"
   },
   "keywords": [
-    "agent",
-    "github",
-    "pull-request",
-    "code-review",
+    "ai-agent",
     "self-hosted",
+    "github",
+    "whatsapp",
+    "slack",
+    "discord",
+    "telegram",
+    "code-review",
     "llm",
-    "vectora"
+    "vectora",
+    "vectora-engine",
+    "typescript"
   ],
   "type": "module",
   "main": "./dist/index.js",
@@ -36,7 +41,11 @@
     "docs/integration.md",
     "README.md",
     "LICENSE",
-    "NOTICE"
+    "NOTICE",
+    "assets/logo.svg",
+    "assets/banner.svg",
+    "assets/social-preview.png",
+    "assets/favicon.ico"
   ],
   "engines": {
     "node": ">=24.0.0"
