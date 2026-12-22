@@ -60,8 +60,8 @@ export class DiscordChannel implements ChannelAdapter {
   private sessionId: string | undefined;
   private resumeUrl: string | undefined;
   private sequence: number | null = null;
-  private readonly allowedUsers: Set<string>;
-  private readonly allowedChannels: Set<string>;
+  private allowedUsers: Set<string>;
+  private allowedChannels: Set<string>;
   private readonly allowedGuilds: Set<string>;
   private readonly chains = new Map<string, Promise<void>>();
   private readonly inFlight = new Set<Promise<void>>();
@@ -95,6 +95,12 @@ export class DiscordChannel implements ChannelAdapter {
   }
 
   private stopInboxRetry: (() => void) | undefined;
+  /** Allowlist recarregada da configuração sem reiniciar o canal. */
+  setAllowedUsers(users: readonly string[], channels?: readonly string[]): void {
+    if (!users.length) throw new Error("Allowlist de usuários vazia");
+    this.allowedUsers = new Set(users);
+    if (channels) this.allowedChannels = new Set(channels);
+  }
   attach(handlers: DiscordHandlers): void {
     this.handlers = handlers;
     this.stopInboxRetry ??= startInboxRetry(() => this.dispatchPending());

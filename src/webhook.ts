@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { z } from "zod";
 import { bearerMatches, handleReview, parseReviewInput, readReviewInput, type ReviewHost, type ReviewInput } from "./review.js";
 import { LATEST_HEAD_SHA } from "./github.js";
+import { assertStrongToken } from "./operator-config.js";
 import type { SqliteReviewQueue } from "./review-queue.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
@@ -259,6 +260,8 @@ export function startWebhookServer(options: {
   botLogin?: string;
 } & GitHubWebhookOptions): Server {
   if (!options.secret) throw new Error("A GitHub webhook secret is required");
+  assertStrongToken("VECTORA_GITHUB_WEBHOOK_SECRET", options.secret);
+  assertStrongToken("VECTORA_REVIEW_TOKEN", options.reviewToken);
   const server = createServer(async (incoming, outgoing) => {
     const pathname = new URL(incoming.url ?? "/", "http://localhost").pathname;
     if (pathname === "/healthz") {

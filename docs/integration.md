@@ -432,3 +432,59 @@ filas, inbox e aprovações pendentes. Não existe rota de chat, sessão de
 agente nem execução de ferramenta no painel; conversas e aprovações ficam
 nos canais. Segredos nunca são gravados na configuração nem devolvidos pela
 API.
+
+## Configuração versionada v3, reload e segredos
+
+O arquivo de configuração versionada (padrão `./data/vectora-bot.json`, ou
+`VECTORA_BOT_CONFIG_PATH`; na imagem Docker, `/data/vectora-bot.json`) é o
+mesmo para `serve`, `panel`, `config-check` e os comandos de canal. Ele
+guarda persona, provider/modelo, `provider.profiles[]` (protocolos
+`open_ai_compatible` ou nativos `anthropic`, `google`, `cohere`, `ollama`,
+`openai_responses`) com `provider.fallback[]` ordenado, `embeddings`,
+`transcription`, `budgets.tokensPerDay`/`tokensPerDayPerUser`, canais
+(`enabled`, `allowedUsers`, `allowedThreads`), idioma, regras e
+repositórios. Chaves nunca entram no arquivo: perfil usa
+`VECTORA_PROFILE_<NOME>_API_KEY` ou `VECTORA_ENGINE_API_KEY`; embeddings e
+transcrição usam `VECTORA_EMBEDDINGS_API_KEY`/`VECTORA_TRANSCRIPTION_API_KEY`
+ou a chave do provider.
+
+Salvar no painel recarrega sem reiniciar: o `serve` relê o arquivo a cada
+review e os canais recarregam persona/provider/fallback/orçamento/allowlist
+em até um minuto. Habilitar ou desabilitar um canal exige reiniciar o
+comando daquele canal; canal desabilitado no arquivo recusa a subida. Sem
+arquivo, vale o comportamento histórico só por ambiente.
+
+Segredos podem vir de arquivo com o sufixo `_FILE` em qualquer variável
+(ex.: `VECTORA_REVIEW_TOKEN_FILE=/run/secrets/review-token`); a variável
+direta tem precedência. Tokens fracos (menos de 16 caracteres) são
+recusados na subida: webhook, review e painel. Provider com `http` remoto é
+recusado (chave e prompt em claro); `http` em loopback continua livre para
+modelo local, e `VECTORA_ALLOW_INSECURE_PROVIDER=true` é o opt-in explícito
+para rede confiável.
+
+Áudio recebido no Telegram/WhatsApp é transcrito via Engine quando
+`transcription.model` está configurado; sem provider, o Bot avisa no canal
+e não gasta turno. Notas do agente têm `note.list`/`note.search`, com busca
+semântica por embeddings da Engine quando `embeddings.model` está
+configurado e busca local por termos declarada quando não. O uso de tokens
+por turno é registrado e exposto no `/api/status` do painel; estourar o
+orçamento diário barra o turno antes do modelo.
+
+## Backup e restore do ledger
+
+```bash
+vectora-bot backup /data/backup.sqlite   # online, verificado, nunca sobrescreve
+vectora-bot restore /data/backup.sqlite  # verifica antes; guarda .replaced
+```
+
+Usa `sqliteLedgerBackupOnline`/`Verify`/`Restore` da Engine sobre
+`VECTORA_BOT_DB_PATH`. Pare os canais/serve antes do restore.
+
+## Standalone e imagem
+
+O pacote standalone (`bun run bot:package`) embute o binding da Engine, a
+Baileys e suas dependências declaradas, `assets/`, `LICENSE` e `NOTICE`, e
+roda isolado fora da árvore do repositório. A imagem Docker persiste banco e
+configuração em `/data`, tem `HEALTHCHECK` em `/healthz` e roda como usuário
+não-root; o manifesto Kubernetes usa secret com `defaultMode: 0400`,
+`resources` e `securityContext` completo (rootfs somente leitura).

@@ -26,6 +26,11 @@ spec:
     spec:
       securityContext:
         fsGroup: 1000
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: bot
           image: vectora-bot:replace-with-pinned-tag
@@ -49,24 +54,42 @@ spec:
           env:
             - name: VECTORA_GITHUB_PRIVATE_KEY_PATH
               value: /run/github/app.pem
+            - name: VECTORA_BOT_CONFIG_PATH
+              value: /data/vectora-bot.json
+            - name: VECTORA_BOT_DB_PATH
+              value: /data/vectora-bot.sqlite
           volumeMounts:
             - name: data
               mountPath: /data
             - name: github-key
               mountPath: /run/github
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: vectora-bot-data
+        - name: tmp
+          emptyDir: {}
         - name: github-key
           secret:
             secretName: vectora-bot-github-key
+            defaultMode: 0400
 ---
 apiVersion: v1
 kind: Service

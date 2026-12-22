@@ -17,10 +17,13 @@ import { SqliteReviewStore } from "./review-store.js";
 import { SqliteReviewQueue, startReviewWorker } from "./review-queue.js";
 import { ServicesIdentity } from "./services-identity.js";
 import { readBotConfig } from "./config.js";
-import { loadBotConfig, resolveRepositoryConfig } from "./bot-config.js";
+import { resolveRepositoryConfig } from "./bot-config.js";
 import { VERSION } from "./version.js";
 import { associationAllowed, startWebhookServer } from "./webhook.js";
 import { TerminalReviewError } from "./review.js";
+import {
+  assertChannelEnabled, DeclarativeConfigReloader, fallbackCandidates, resolveEnvSecrets,
+} from "./operator-config.js";
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
   const value = env[key]?.trim();
@@ -28,7 +31,8 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
   return value;
 }
 
-export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
+export async function startVectoraBot(rawEnv: NodeJS.ProcessEnv = process.env) {
+  const env = resolveEnvSecrets(rawEnv);
   const config = readBotConfig(env);
   const mode = config.VECTORA_BOT_MODE;
   const identity = mode === "hosted"
@@ -46,11 +50,24 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
   const port = config.VECTORA_WEBHOOK_PORT;
   const { binding: engine, resolved } = await loadEngine(env);
   console.log(`Vectora Bot: Engine binding loaded from ${resolved.bindingDir} (${resolved.source})`);
-  const declarative = loadBotConfig(resolve(config.VECTORA_BOT_CONFIG_PATH));
+  // Config declarativa recarregada quando o arquivo muda: salvar no painel
+  // (repos, idioma, regras, provider/modelo/perfis) vale sem reiniciar.
+  const reloader = new DeclarativeConfigReloader(env);
+  assertChannelEnabled(reloader.current(), "github");
+  const declarative = () => reloader.current().config;
   const app = new GitHubAppResolver({ appId, privateKey, repositories, installations });
   const github = new GitHubReviews(app.resolve);
-  const runReview = createEngineReviewer({ baseUrl, models: [model],
-    ...(env.VECTORA_ENGINE_API_KEY ? { apiKey: env.VECTORA_ENGINE_API_KEY } : {}) }, model, engine);
+  const runReview = async (target: Parameters<ReturnType<typeof createEngineReviewer>>[0],
+      signal: AbortSignal) => {
+    const current = declarative();
+    const reviewModel = current.provider.model ?? model;
+    const candidates = fallbackCandidates(current, env);
+    return createEngineReviewer({
+      baseUrl: current.provider.baseUrl ?? baseUrl, models: [reviewModel],
+      ...(env.VECTORA_ENGINE_API_KEY ? { apiKey: env.VECTORA_ENGINE_API_KEY } : {}),
+      ...(candidates.length ? { fallbackCandidates: candidates } : {}),
+    }, reviewModel, engine)(target, signal);
+  };
   const dbPath = resolve(env.VECTORA_BOT_DB_PATH ?? "./data/vectora-bot.sqlite");
   mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(dbPath);
@@ -62,7 +79,7 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
     const host = { authenticate: async () => false, resolveTarget: async (input: Parameters<typeof github.target>[0]) => {
         if (!await authorizeHosted()) return null;
         // Repo desabilitado na config: terminal antes de buscar contexto/modelo.
-        const resolved = resolveRepositoryConfig(declarative, input.repository);
+        const resolved = resolveRepositoryConfig(declarative(), input.repository);
         if (!resolved.enabled) return null;
         const target = await github.target(input);
         if (!target) return null;
@@ -78,11 +95,11 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
       publishOnce: (input: Parameters<typeof github.publish>[0], result: Parameters<typeof github.publish>[1],
         key: string) => authorizeHosted().then((allowed) => {
           if (!allowed) throw new TerminalReviewError("Hosted entitlement is required");
-          if (!resolveRepositoryConfig(declarative, input.repository).enabled)
+          if (!resolveRepositoryConfig(declarative(), input.repository).enabled)
             throw new TerminalReviewError("Repository is not enabled in bot configuration");
           return github.publish(input, result, key);
         }), runReview: async (target: Parameters<typeof runReview>[0], signal: AbortSignal) => {
-          if (!resolveRepositoryConfig(declarative, target.repository).enabled)
+          if (!resolveRepositoryConfig(declarative(), target.repository).enabled)
             throw new TerminalReviewError("Repository is not enabled in bot configuration");
           return runReview(target, signal);
         }, store };
@@ -98,7 +115,7 @@ export async function startVectoraBot(env: NodeJS.ProcessEnv = process.env) {
       allowForks: config.allowForks,
       maxReviewsPerDay: config.VECTORA_GITHUB_MAX_REVIEWS_PER_DAY,
       isRepositoryEnabled: (repository) =>
-        resolveRepositoryConfig(declarative, repository).enabled,
+        resolveRepositoryConfig(declarative(), repository).enabled,
       host, queue });
     const stopWorker = startReviewWorker(queue, host);
     let closing: Promise<void> | undefined;
@@ -147,10 +164,11 @@ const defaultIo: CliIo = {
 /** Returns the process exit code; serve keeps running until signalled. */
 export async function main(
   argv: readonly string[] = process.argv.slice(2),
-  env: NodeJS.ProcessEnv = process.env,
+  rawEnv: NodeJS.ProcessEnv = process.env,
   io: CliIo = defaultIo,
 ): Promise<number> {
   const [command, ...rest] = argv;
+  const env = resolveEnvSecrets(rawEnv);
   try {
     if (rest.length && command !== "backup" && command !== "restore")
       throw new Error(`Unexpected arguments: ${rest.join(" ")}`);
@@ -191,11 +209,17 @@ export async function main(
           repositories: config.repositories, installations: config.installations });
         if (config.VECTORA_BOT_MODE === "hosted") new ServicesIdentity(config.VECTORA_SERVICES_URL!);
         const engine = resolveEngine(env);
-        const botConfig = loadBotConfig(resolve(config.VECTORA_BOT_CONFIG_PATH));
+        const declarative = new DeclarativeConfigReloader(env).current();
+        const botConfig = declarative.config;
         io.log(JSON.stringify({ valid: engine?.built === true, mode: config.VECTORA_BOT_MODE,
           botConfig: { version: botConfig.version, language: botConfig.language,
+            path: declarative.path, fromFile: declarative.fromFile,
             repositoriesMode: botConfig.repositories.mode,
-            configuredRepositories: botConfig.repositories.names.length },
+            configuredRepositories: botConfig.repositories.names.length,
+            channels: Object.fromEntries(Object.entries(botConfig.channels)
+              .map(([name, channel]) => [name, channel.enabled])),
+            providerProfiles: botConfig.provider.profiles.map((profile) => profile.name),
+            fallback: botConfig.provider.fallback },
           repositories: config.repositories.length, installations: config.installations.length,
           engine: engine ? { source: engine.source, bindingDir: engine.bindingDir, built: engine.built } : null,
           networkVerified: false }));

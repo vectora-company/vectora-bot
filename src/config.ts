@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertProviderUrl, assertStrongToken, DEFAULT_BOT_CONFIG_PATH, resolveEnvSecrets } from "./operator-config.js";
 
 const requiredString = z.string().trim().min(1);
 const url = requiredString.refine((value) => {
@@ -19,7 +20,7 @@ const envSchema = z.object({
   VECTORA_WEBHOOK_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   VECTORA_WEBHOOK_HOST: requiredString.default("127.0.0.1"),
   VECTORA_BOT_DB_PATH: requiredString.default("./data/vectora-bot.sqlite"),
-  VECTORA_BOT_CONFIG_PATH: requiredString.default("./data/vectora-bot.json"),
+  VECTORA_BOT_CONFIG_PATH: requiredString.default(DEFAULT_BOT_CONFIG_PATH),
   VECTORA_ENGINE_API_KEY: requiredString.optional(),
   VECTORA_REVIEW_TOKEN: requiredString.optional(),
   VECTORA_SERVICES_URL: url.optional(),
@@ -32,7 +33,8 @@ const envSchema = z.object({
 });
 
 /** Shared configuration contract for the server and operator commands. */
-export function readBotConfig(env: NodeJS.ProcessEnv) {
+export function readBotConfig(rawEnv: NodeJS.ProcessEnv) {
+  const env = resolveEnvSecrets(rawEnv);
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) throw new Error(`Invalid configuration: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`);
   const config = parsed.data;
@@ -46,6 +48,9 @@ export function readBotConfig(env: NodeJS.ProcessEnv) {
   if (config.VECTORA_BOT_MODE === "hosted" && (!config.VECTORA_SERVICES_URL || !config.VECTORA_HOSTED_ACCOUNT_TOKEN)) {
     throw new Error("Hosted mode requires Services URL and account token");
   }
+  assertStrongToken("VECTORA_GITHUB_WEBHOOK_SECRET", config.VECTORA_GITHUB_WEBHOOK_SECRET);
+  assertStrongToken("VECTORA_REVIEW_TOKEN", config.VECTORA_REVIEW_TOKEN);
+  assertProviderUrl("VECTORA_ENGINE_BASE_URL", config.VECTORA_ENGINE_BASE_URL, env);
   const allowedAssociations = config.VECTORA_GITHUB_ALLOWED_ASSOCIATIONS.split(",")
     .map((value) => value.trim().toUpperCase()).filter(Boolean);
   if (!allowedAssociations.length ||

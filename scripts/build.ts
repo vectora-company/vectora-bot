@@ -60,14 +60,37 @@ const license = [join(engine.root, "LICENSE"), join(dirname(dirname(realpathSync
   .find((path) => existsSync(path));
 if (!license) throw new Error("Engine license not found.");
 await cp(license, join(bundled, "LICENSE"));
+// Baileys é importada dinamicamente em runtime (canal WhatsApp): o bundle
+// não a embute, então ela e suas dependências vão copiadas e declaradas.
+const baileysDeps: Record<string, string> = {};
+{
+  const queue = ["@whiskeysockets/baileys"];
+  const seen = new Set<string>();
+  while (queue.length) {
+    const name = queue.shift()!;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const source = join("node_modules", ...name.split("/"));
+    const manifest = JSON.parse(await readFile(join(source, "package.json"), "utf8")) as {
+      version: string; dependencies?: Record<string, string>;
+    };
+    const destination = join(output, "node_modules", ...name.split("/"));
+    await mkdir(dirname(destination), { recursive: true });
+    await cp(source, destination, { recursive: true, dereference: true });
+    baileysDeps[name] = manifest.version;
+    for (const dependency of Object.keys(manifest.dependencies ?? {})) queue.push(dependency);
+  }
+}
 await writeFile(join(output, "package.json"), JSON.stringify({
   name: botPackage.name, version: botPackage.version, type: "module",
   description: botPackage.description, license: botPackage.license,
   bin: { "vectora-bot": "./bin/vectora-bot.js" }, engines: { node: ">=24" },
   os: [process.platform], cpu: [process.arch],
-  dependencies: { "@vectora/engine": enginePackage.version },
-  bundledDependencies: ["@vectora/engine"],
+  dependencies: { "@vectora/engine": enginePackage.version, ...baileysDeps },
+  bundledDependencies: ["@vectora/engine", ...Object.keys(baileysDeps)],
 }, null, 2) + "\n");
 await cp("LICENSE", join(output, "LICENSE"));
+await cp("NOTICE", join(output, "NOTICE"));
+await cp("assets", join(output, "assets"), { recursive: true });
 await cp("docs/integration.md", join(output, "README.md"));
 console.log(output);

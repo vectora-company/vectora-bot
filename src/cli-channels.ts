@@ -6,6 +6,11 @@ import { loadHostEngine } from "./engine-loader.js";
 import { HostRuntime, turnBudgetFromEnv, type HostOptions } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 import { SlackChannel } from "./slack-channel.js";
+import {
+  assertChannelEnabled, effectiveAllowedThreads, effectiveAllowedUsers,
+  hostOptionsFromConfig, loadDeclarativeConfig, resolveEnvSecrets, startConfigReload,
+} from "./operator-config.js";
+
 
 const list = z.string().trim().min(1).transform((value) =>
   [...new Set(value.split(",").map((part) => part.trim()).filter(Boolean))]);
@@ -50,20 +55,27 @@ interface RunnableChannel extends ChannelAdapter {
   }): void;
   run(signal: AbortSignal): Promise<void>;
   isAuthorizedIdentity(identity: ChannelIdentity): boolean;
+  setAllowedUsers(users: readonly string[], channels?: readonly string[]): void;
 }
 
 async function runChannel(
-  env: NodeJS.ProcessEnv,
+  rawEnv: NodeJS.ProcessEnv,
   channelName: "slack" | "discord",
   config: z.infer<typeof slackConfig> | z.infer<typeof discordConfig>,
-  create: (store: SessionStore) => RunnableChannel,
-  allowedUsers: readonly string[],
+  create: (store: SessionStore, allowedUsers: string[], allowedThreads?: string[]) => RunnableChannel,
+  envAllowedUsers: readonly string[],
+  envAllowedThreads: readonly string[] | undefined,
   signal?: AbortSignal,
 ): Promise<void> {
+  const env = resolveEnvSecrets(rawEnv);
+  const declarative = loadDeclarativeConfig(env);
+  assertChannelEnabled(declarative, channelName);
+  const allowedUsers = effectiveAllowedUsers(declarative, channelName, envAllowedUsers);
+  const allowedThreads = effectiveAllowedThreads(declarative, channelName, envAllowedThreads);
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
-  const channel = create(store);
-  const options: HostOptions = {
+  const channel = create(store, allowedUsers, allowedThreads);
+  const baseOptions = {
     operator: config.VECTORA_BOT_OPERATOR,
     baseUrl: config.VECTORA_ENGINE_BASE_URL,
     model: config.VECTORA_ENGINE_MODEL,
@@ -71,6 +83,7 @@ async function runChannel(
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
     ...turnBudgetFromEnv(env),
   };
+  const options: HostOptions = hostOptionsFromConfig(declarative, env, baseOptions);
   const runtime = new HostRuntime(binding, store, channel, {
     ...options, channelName,
     authorizeIdentity: (identity) => channel.isAuthorizedIdentity(identity),
@@ -87,6 +100,12 @@ async function runChannel(
     process.once("SIGTERM", stop);
   }
   const stopSweep = runtime.startSweep();
+  const stopReload = startConfigReload(env, (next) => {
+    const users = effectiveAllowedUsers(next, channelName, envAllowedUsers);
+    channel.setAllowedUsers(users, effectiveAllowedThreads(next, channelName, envAllowedThreads));
+    runtime.updateOptions(hostOptionsFromConfig(next, env,
+      { ...baseOptions, approvalUsers: users }));
+  });
   try {
     for (const identity of store.listIdentities({
       channel: channelName, operator: config.VECTORA_BOT_OPERATOR,
@@ -101,6 +120,7 @@ async function runChannel(
     await channel.run(effectiveSignal);
   } finally {
     stopSweep();
+    stopReload();
     if (!signal) {
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);
@@ -111,27 +131,25 @@ async function runChannel(
 
 export async function runCliSlack(env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<void> {
   const config = parse(slackConfig, env, "Slack");
-  await runChannel(env, "slack", config, (store) => new SlackChannel({
+  await runChannel(env, "slack", config, (store, allowedUsers, allowedThreads) => new SlackChannel({
     store,
     operator: config.VECTORA_BOT_OPERATOR,
     appToken: config.VECTORA_SLACK_APP_TOKEN,
     botToken: config.VECTORA_SLACK_BOT_TOKEN,
-    allowedUsers: config.VECTORA_SLACK_ALLOWED_USERS,
-    ...(config.VECTORA_SLACK_ALLOWED_CHANNELS
-      ? { allowedChannels: config.VECTORA_SLACK_ALLOWED_CHANNELS } : {}),
-  }), config.VECTORA_SLACK_ALLOWED_USERS, signal);
+    allowedUsers,
+    ...(allowedThreads ? { allowedChannels: allowedThreads } : {}),
+  }), config.VECTORA_SLACK_ALLOWED_USERS, config.VECTORA_SLACK_ALLOWED_CHANNELS, signal);
 }
 
 export async function runCliDiscord(env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<void> {
   const config = parse(discordConfig, env, "Discord");
-  await runChannel(env, "discord", config, (store) => new DiscordChannel({
+  await runChannel(env, "discord", config, (store, allowedUsers, allowedThreads) => new DiscordChannel({
     store,
     operator: config.VECTORA_BOT_OPERATOR,
     botToken: config.VECTORA_DISCORD_BOT_TOKEN,
-    allowedUsers: config.VECTORA_DISCORD_ALLOWED_USERS,
-    ...(config.VECTORA_DISCORD_ALLOWED_CHANNELS
-      ? { allowedChannels: config.VECTORA_DISCORD_ALLOWED_CHANNELS } : {}),
+    allowedUsers,
+    ...(allowedThreads ? { allowedChannels: allowedThreads } : {}),
     ...(config.VECTORA_DISCORD_ALLOWED_GUILDS
       ? { allowedGuilds: config.VECTORA_DISCORD_ALLOWED_GUILDS } : {}),
-  }), config.VECTORA_DISCORD_ALLOWED_USERS, signal);
+  }), config.VECTORA_DISCORD_ALLOWED_USERS, config.VECTORA_DISCORD_ALLOWED_CHANNELS, signal);
 }
