@@ -16,3 +16,6 @@ data/
 .idea/
 
 dist/
+__pycache__/
+*.pyc
+.sconsign.dblite

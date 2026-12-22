@@ -1,19 +1,30 @@
-"""Tarefas locais do Vectora Bot."""
-import subprocess
+"""Tarefas de desenvolvimento do Vectora Bot."""
 
-def run_command(command):
+import os
+import sys
+
+ROOT = Dir(".").abspath
+sys.path.insert(0, ROOT)
+
+from scripts.scons_tasks import HELP, TASKS, execute_task
+
+AddOption("--latest", dest="latest", action="store_true", default=False,
+          help="Atualiza dependências inclusive versões principais")
+AddOption("--command", dest="bot_command", default="serve",
+          help="Comando do Bot para dev/start, por exemplo --command=chat")
+
+
+def task_action(name):
     def action(target, source, env):
-        return subprocess.call(command, shell=True)
-    return action
+        return execute_task(name, ROOT, latest=GetOption("latest"),
+                            bot_command=GetOption("bot_command"))
+    return Action(action, "Executando " + name)
 
-env = Environment(tools=[])
-for name, command in {
-    "check": "bun run check",
-    "lint": "bun run lint",
-    "build": "bun run build",
-    "test": "bun run test",
-    "package": "bun run bot:package",
-}.items():
-    env.Alias(name, [], Action(run_command(command), command))
-    AlwaysBuild(name)
-Default("check")
+
+env = Environment(tools=[], ENV=dict(os.environ))
+for name in TASKS:
+    node = env.Alias(name, [], task_action(name))
+    AlwaysBuild(node)
+
+Default("help")
+Help(HELP)

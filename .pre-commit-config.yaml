@@ -3,16 +3,16 @@ repos:
     hooks:
       - id: bot-lint
         name: Sintaxe dos scripts do Bot
-        entry: npm run lint
+        entry: bun run lint
         language: system
         pass_filenames: false
       - id: bot-typecheck
         name: Tipagem do Bot
-        entry: npm run typecheck
+        entry: bun run typecheck
         language: system
         pass_filenames: false
       - id: bot-tests
         name: Testes do Bot
-        entry: npm run test
+        entry: bun run test
         language: system
         pass_filenames: false

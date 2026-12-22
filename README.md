@@ -58,8 +58,9 @@ npm --prefix engine/bindings/typescript install --ignore-scripts
 npm --prefix engine/bindings/typescript run build
 
 cd vectora-bot
-bun install --ignore-scripts
-bun run build
+python -m pip install scons
+scons install
+scons build
 node dist/cli.js engine   # mostra onde a Engine foi resolvida
 ```
 
@@ -129,8 +130,13 @@ npm --prefix ../engine/bindings/typescript install --ignore-scripts
 npm --prefix ../engine/bindings/typescript run build
 
 bun install --ignore-scripts
-bun run check   # typecheck contra a Engine e testes
-bun run dev     # servidor a partir do código-fonte
+scons           # mostra as tarefas disponíveis
+scons install   # instala dependências pelo bun.lock
+scons build     # compila o CLI em dist/
+scons dev       # inicia o servidor pelo código-fonte
+scons dev --command=chat  # inicia o chat local
+scons check     # lint, tipos e testes
+scons package   # gera o pacote independente
 ```
 
 ## Estrutura

@@ -59,7 +59,7 @@
     "bot:package": "bun scripts/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm run test",
+    "check": "bun run lint && bun run typecheck && bun run test",
     "prepack": "npm run build",
     "lint": "node scripts/lint.mjs"
   },
