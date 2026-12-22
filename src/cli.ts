@@ -8,6 +8,7 @@ import { runCliChat } from "./cli-chat.js";
 import { runCliTelegram } from "./cli-telegram.js";
 import { runCliWhatsApp } from "./cli-whatsapp.js";
 import { runCliDiscord, runCliSlack } from "./cli-channels.js";
+import { runCliPanel } from "./cli-panel.js";
 import { createEngineReviewer } from "./engine-review.js";
 import { loadEngine } from "./engine-loader.js";
 import { engineSetupHint, packageRoot, readEnginePin, resolveEngine } from "./engine-path.js";
@@ -95,6 +96,7 @@ Usage:
   vectora-bot whatsapp       Canal WhatsApp direto (sessão pareada local)
   vectora-bot slack          Canal Slack (Socket Mode direto)
   vectora-bot discord        Canal Discord (Gateway direto)
+  vectora-bot panel          Painel de controle local (sem chat)
   vectora-bot config-check  Validate configuration without network access
   vectora-bot identity      Validate a Vectora token against Services
   vectora-bot engine        Show the resolved Engine checkout and binding status
@@ -149,6 +151,9 @@ export async function main(
         return 0;
       case "discord":
         await runCliDiscord(env);
+        return 0;
+      case "panel":
+        await runCliPanel(env);
         return 0;
       case "config-check": {
         const config = readBotConfig(env);

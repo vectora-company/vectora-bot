@@ -11,7 +11,7 @@ import { z } from "zod";
  * em memória e uma versão futura desconhecida falha sem tocar no arquivo.
  */
 
-export const BOT_CONFIG_VERSION = 1;
+export const BOT_CONFIG_VERSION = 2;
 
 const repositoryName = z.string().trim().regex(
   /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_.-]{1,100}$/,
@@ -24,8 +24,37 @@ const repositoryOverrideSchema = z.strictObject({
   rules: rules.optional(),
 });
 
+const channelConfig = z.strictObject({
+  enabled: z.boolean().default(false),
+  allowedUsers: z.array(z.string().trim().min(1).max(128)).max(1000).default([]),
+  allowedThreads: z.array(z.string().trim().min(1).max(256)).max(1000).default([]),
+});
 const botConfigSchema = z.strictObject({
   version: z.literal(BOT_CONFIG_VERSION),
+  persona: z.strictObject({
+    name: z.string().trim().min(1).max(80).default("Vectora Bot"),
+    instructions: z.string().max(8000).default(""),
+  }).default({ name: "Vectora Bot", instructions: "" }),
+  provider: z.strictObject({
+    baseUrl: z.string().url().refine((value) => {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
+    }).optional(),
+    model: z.string().trim().min(1).max(256).optional(),
+  }).default({}),
+  channels: z.strictObject({
+    github: channelConfig.default({ enabled: true, allowedUsers: [], allowedThreads: [] }),
+    whatsapp: channelConfig.default({ enabled: false, allowedUsers: [], allowedThreads: [] }),
+    slack: channelConfig.default({ enabled: false, allowedUsers: [], allowedThreads: [] }),
+    discord: channelConfig.default({ enabled: false, allowedUsers: [], allowedThreads: [] }),
+    telegram: channelConfig.default({ enabled: false, allowedUsers: [], allowedThreads: [] }),
+  }).default({
+    github: { enabled: true, allowedUsers: [], allowedThreads: [] },
+    whatsapp: { enabled: false, allowedUsers: [], allowedThreads: [] },
+    slack: { enabled: false, allowedUsers: [], allowedThreads: [] },
+    discord: { enabled: false, allowedUsers: [], allowedThreads: [] },
+    telegram: { enabled: false, allowedUsers: [], allowedThreads: [] },
+  }),
   language: language.default("pt-BR"),
   repositories: z.strictObject({
     mode: z.enum(["all", "selected"]).default("selected"),
@@ -55,6 +84,20 @@ export function migrateBotConfig(raw: unknown): BotConfig {
       );
     }
     return normalize(parsed.data);
+  }
+  if (version === 1) {
+    const previous = z.strictObject({
+      version: z.literal(1),
+      language: language.default("pt-BR"),
+      repositories: z.strictObject({
+        mode: z.enum(["all", "selected"]).default("selected"),
+        names: z.array(repositoryName).max(1000).default([]),
+      }).default({ mode: "selected", names: [] }),
+      rules: rules.default(""),
+      repositoryOverrides: z.record(repositoryName, repositoryOverrideSchema).default({}),
+    }).safeParse(raw);
+    if (!previous.success) throw new Error("Invalid bot configuration version 1");
+    return normalize(botConfigSchema.parse({ ...previous.data, version: BOT_CONFIG_VERSION }));
   }
   if (version === 0 || version === undefined) {
     // Formato inicial sem versão: { language?, repositories?: string[] }.

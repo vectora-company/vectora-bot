@@ -390,3 +390,23 @@ DM entra direto; guild exige menção ao bot. Heartbeat com jitter/ACK,
 resume, reconnect e invalid-session seguem o Gateway. Mensagens e
 interações têm inbox durável/dedupe/replay; aprovações usam botões e detalhe
 em canal sem allowlist explícita vai para a DM.
+
+## Painel de controle sem chat
+
+```bash
+vectora-bot panel
+```
+
+Por padrão escuta só em `127.0.0.1:8787` e imprime um token local efêmero.
+Fora de loopback, `VECTORA_PANEL_TOKEN` é obrigatório e o painel deve ficar
+atrás de HTTPS/reverse proxy do operador. Variáveis: `VECTORA_PANEL_HOST`,
+`VECTORA_PANEL_PORT`, `VECTORA_PANEL_TOKEN`, `VECTORA_BOT_CONFIG_PATH`,
+`VECTORA_BOT_DB_PATH` e, opcionalmente, `VECTORA_SERVICES_URL` para login com
+token da conta Vectora. Self-hosted funciona sem conta paga.
+
+O painel configura persona, provider/modelo, canais, idioma, repositórios e
+regras na mesma configuração versionada da CLI e monitora sessões, turnos,
+filas, inbox e aprovações pendentes. Não existe rota de chat, sessão de
+agente nem execução de ferramenta no painel; conversas e aprovações ficam
+nos canais. Segredos nunca são gravados na configuração nem devolvidos pela
+API.
