@@ -137,6 +137,11 @@ export class ControlPanel {
       queuedReviews: count(
         "SELECT count(*) AS n FROM vectora_bot_review_jobs WHERE state IN ('pending','running')"),
       undelivered: count("SELECT count(*) AS n FROM host_outbox WHERE delivered=0"),
+      usage: (() => {
+        try {
+          return this.options.store.usageTotals(this.now() - 86_400_000);
+        } catch { return { inputTokens: 0, outputTokens: 0, totalTokens: 0, calls: 0 }; }
+      })(),
       channels,
       chat: false,
     };

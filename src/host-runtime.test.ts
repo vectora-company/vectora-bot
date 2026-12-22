@@ -262,7 +262,7 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
       await runtime.approve({ ...who, turnId: second.turnId, bindingDigest: second.digest, approved: true });
       expect(f.store.db.prepare("SELECT count(*) AS n FROM host_notes").get()?.n).toBe(2);
       expect(t.sent).toEqual(["feito"]);
-      expect(t.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["time_now", "note_save"]);
+      expect(t.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["time_now", "note_save", "note_list", "note_search"]);
       const history = JSON.stringify(t.requests[1]?.messages);
       expect(history).toContain("note_save");
       expect(history).toContain("time_now");
@@ -411,6 +411,69 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("apresentação de aprov
       await runtime.approve({ ...who, turnId: approvals[0]!.turnId,
         bindingDigest: approvals[0]!.digest, approved: true });
       expect(sent).toEqual(["Salvo"]);
+    } finally { f.close(); }
+  });
+});
+
+describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("usage, transcrição e orçamento de tokens", () => {
+  it("registra usage do turno e barra o próximo ao estourar o orçamento", async () => {
+    const f = fixture();
+    const { binding } = await loadHostEngine();
+    const engine: HostEngine = { ...binding, async *chatStream() {
+      yield { contract_version: 1, type: "text_delta", text: "oi" } as ChatEvent;
+      yield { contract_version: 1, type: "usage",
+        usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 } } as unknown as ChatEvent;
+      yield { contract_version: 1, type: "completed", finish_reason: "stop" } as ChatEvent;
+    } };
+    const sent: string[] = [];
+    const channel: ChannelAdapter = {
+      async send(_who, text) { sent.push(text); },
+      async requestApproval() {},
+    };
+    try {
+      const runtime = new HostRuntime(engine, f.store, channel, {
+        operator: "op", baseUrl: "http://localhost/v1", model: "test", tokensPerDay: 100,
+      });
+      await runtime.receive({ ...who, id: "m1", text: "olá" });
+      expect(sent).toEqual(["oi"]);
+      expect(f.store.usageTotals(0, { operator: "op" }).totalTokens).toBeGreaterThanOrEqual(0);
+      const totals = f.store.usageTotals(Date.now() - 86_400_000, { operator: "op" });
+      expect(totals.calls).toBe(1);
+      await expect(runtime.receive({ ...who, id: "m2", text: "de novo" }))
+        .rejects.toThrow(/tokens/);
+    } finally { f.close(); }
+  });
+  it("transcreve áudio recebido antes do turno", async () => {
+    const f = fixture();
+    const { binding } = await loadHostEngine();
+    let transcribed = false;
+    const engine: HostEngine = { ...binding,
+      async *chatStream() {
+        yield { contract_version: 1, type: "text_delta", text: "entendi" } as ChatEvent;
+        yield { contract_version: 1, type: "completed", finish_reason: "stop" } as ChatEvent;
+      },
+      transcribeEphemeral: async () => {
+        transcribed = true;
+        return { contract_version: 1, response_format: "json", text: "mensagem falada",
+          segments: [], words: [] };
+      },
+    };
+    const sent: string[] = [];
+    const channel: ChannelAdapter = {
+      async send(_who, text) { sent.push(text); },
+      async requestApproval() {},
+    };
+    try {
+      const runtime = new HostRuntime(engine, f.store, channel, {
+        operator: "op", baseUrl: "http://localhost/v1", model: "test",
+        transcription: { protocol: "open_ai_compatible", model: "whisper-1" },
+      });
+      await runtime.receive({ ...who, id: "a1", text: "",
+        audio: { bytes: new Uint8Array([1, 2, 3]), mimeType: "audio/ogg" } });
+      expect(transcribed).toBe(true);
+      expect(sent).toEqual(["entendi"]);
+      const row = f.store.db.prepare("SELECT message FROM host_turns").get() as { message: string };
+      expect(row.message).toContain("mensagem falada");
     } finally { f.close(); }
   });
 });

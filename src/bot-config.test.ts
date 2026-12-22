@@ -13,7 +13,7 @@ function tempPath(): string {
 describe("versioned bot configuration", () => {
   it("defaults to selected repositories and pt-BR", () => {
     const config = defaultBotConfig();
-    expect(config.version).toBe(2);
+    expect(config.version).toBe(3);
     expect(config.language).toBe("pt-BR");
     expect(resolveRepositoryConfig(config, "owner/repo").enabled).toBe(false);
   });
@@ -44,7 +44,7 @@ describe("versioned bot configuration", () => {
 
   it("migrates the unversioned legacy format and refuses future versions", () => {
     const migrated = migrateBotConfig({ language: "en", repositories: ["owner/repo"] });
-    expect(migrated.version).toBe(2);
+    expect(migrated.version).toBe(3);
     expect(migrated.repositories).toEqual({ mode: "selected", names: ["owner/repo"] });
     expect(() => migrateBotConfig({ version: 99 })).toThrow(/Unsupported/);
   });

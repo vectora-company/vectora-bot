@@ -1,4 +1,7 @@
+import type { FallbackCandidateSettings } from "./engine-contract.js";
+import { withChatRetry } from "./engine-errors.js";
 import type { EngineBinding } from "./engine-loader.js";
+import { parseTokenUsage, usageFromEvents } from "./usage.js";
 import { normalizeReviewResult, TerminalReviewError, type ReviewResult, type ReviewTarget } from "./review.js";
 
 const MAX_REVIEW_CHARACTERS = 120_000;
@@ -107,6 +110,8 @@ export interface EngineReviewerOptions {
   baseUrl: string;
   apiKey?: string;
   models: readonly string[];
+  /** Candidatos ordenados de fallback da Engine (perfis da config). */
+  fallbackCandidates?: FallbackCandidateSettings[];
 }
 
 /**
@@ -121,45 +126,62 @@ export function createEngineReviewer(
   if (!options.models.includes(model)) throw new Error("Review model is not configured");
   return async (target: ReviewTarget, signal: AbortSignal): Promise<ReviewResult> => {
     if (signal.aborted) throw new Error("Review aborted");
-    const stream = engine.chatStream(
-      { base_url: options.baseUrl, ...(options.apiKey ? { api_key: options.apiKey } : {}) },
-      {
-        contract_version: engine.chatContractVersion(),
-        model,
-        messages: [
-          { role: "system", content: REVIEW_INSTRUCTIONS },
-          {
-            role: "user",
-            content: JSON.stringify(buildReviewContext(target)),
-          },
-        ],
-      },
-    );
-    const iterator = stream[Symbol.asyncIterator]();
-    let summary = "";
-    let completed = false;
-    try {
-      for (;;) {
-        const next = await nextWithAbort(iterator, signal);
-        if (next.done) break;
-        const event = next.value;
-        if (event.type === "text_delta" && typeof event.text === "string") {
-          summary += event.text;
-          if (summary.length > MAX_REVIEW_CHARACTERS) {
-            throw new Error("Engine review exceeded the comment limit");
+    const context = buildReviewContext(target);
+    const request = {
+      contract_version: engine.chatContractVersion(),
+      model,
+      messages: [
+        { role: "system", content: REVIEW_INSTRUCTIONS },
+        { role: "user", content: JSON.stringify(context) },
+      ],
+    };
+    return withChatRetry(async () => {
+      const stream = options.fallbackCandidates?.length && engine.fallbackChatStream
+        ? engine.fallbackChatStream({ candidates: options.fallbackCandidates }, request)
+        : engine.chatStream(
+          { base_url: options.baseUrl, ...(options.apiKey ? { api_key: options.apiKey } : {}) },
+          request,
+        );
+      const iterator = stream[Symbol.asyncIterator]() as AsyncIterator<{ type: string; text?: unknown }>;
+      const events: { type: string; text?: unknown }[] = [];
+      let summary = "";
+      let completed = false;
+      try {
+        for (;;) {
+          const next = await nextWithAbort(iterator, signal);
+          if (next.done) break;
+          const event = next.value;
+          events.push(event);
+          if (event.type === "text_delta" && typeof event.text === "string") {
+            summary += event.text;
+            if (summary.length > MAX_REVIEW_CHARACTERS)
+              throw new Error("Engine review exceeded the comment limit");
+          } else if (event.type === "completed") {
+            completed = true;
           }
-        } else if (event.type === "completed") {
-          completed = true;
         }
+      } finally {
+        const closing = iterator.return?.(undefined).catch(() => {});
+        if (!signal.aborted) await closing;
       }
-    } finally {
-      // Closing cancels the native stream, but a pending read may not settle
-      // after abort; do not let cleanup hang the review in that case.
-      const closing = iterator.return?.(undefined).catch(() => {});
-      if (!signal.aborted) await closing;
-    }
-    if (!completed || !summary.trim()) throw new Error("Engine review did not complete");
-    return parseReview(summary);
+      if (!completed) throw new Error("Engine review did not complete");
+      // assembleTurn da Engine é a fonte do texto/usage; fallback manual
+      // só para binding antigo/fake sem a função.
+      let text = summary;
+      let usage = usageFromEvents(events);
+      if (engine.assembleTurn) {
+        const completion = engine.assembleTurn(
+          { turn_id: `review-${target.pullRequest}-${target.headSha.slice(0, 12)}`,
+            max_text_bytes: MAX_REVIEW_CHARACTERS, max_tool_calls: 0 },
+          events as never,
+        );
+        text = completion.content;
+        usage = parseTokenUsage(completion.usage) ?? usage;
+      }
+      if (!text.trim()) throw new Error("Engine review did not complete");
+      const result = parseReview(text);
+      return usage ? { ...result, usage } : result;
+    });
   };
 }
 

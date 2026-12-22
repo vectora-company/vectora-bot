@@ -48,6 +48,7 @@ interface BaileysModule {
   }>;
   DisconnectReason?: { loggedOut?: number; restartRequired?: number };
   fetchLatestBaileysVersion?(): Promise<{ version: number[] }>;
+  downloadMediaMessage?(message: unknown, type: "buffer", options: Record<string, unknown>): Promise<Uint8Array>;
 }
 
 export interface CliWhatsAppDeps {
@@ -95,6 +96,9 @@ export async function runCliWhatsApp(
     ...(config.VECTORA_WHATSAPP_ALLOWED_CHATS
       ? { allowedChats: config.VECTORA_WHATSAPP_ALLOWED_CHATS.map(normalizeWhatsAppChat) } : {}),
     log: (message) => console.error(message),
+    ...(baileys.downloadMediaMessage
+      ? { downloadAudio: (message) => baileys.downloadMediaMessage!(message, "buffer", {}) }
+      : {}),
   });
   const options: HostOptions = {
     operator: config.VECTORA_BOT_OPERATOR,

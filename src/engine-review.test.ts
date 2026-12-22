@@ -69,3 +69,44 @@ describe("orçamento de contexto do review", () => {
       .toThrow(TerminalReviewError);
   });
 });
+
+describe("assembleTurn, usage e retry por código", () => {
+  it("usa assembleTurn da Engine e devolve usage", async () => {
+    const engine = {
+      chatContractVersion: () => 1,
+      chatStream: async function* () {
+        yield { contract_version: 1, type: "text_delta", text: "parcial" };
+        yield { contract_version: 1, type: "completed", finish_reason: "stop" };
+      },
+      assembleTurn: () => ({
+        contract_version: 1, id: null, content: '{"summary":"ok","verdict":"approve","findings":[]}',
+        tool_calls: [], finish_reason: "stop",
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      }),
+    } as never;
+    const result = await createEngineReviewer(
+      { baseUrl: "http://localhost", models: ["model"] }, "model", engine,
+    )(target, new AbortController().signal);
+    expect(result.summary).toBe("ok");
+    expect(result.usage).toEqual({ inputTokens: 10, outputTokens: 5, totalTokens: 15 });
+  });
+  it("repete rate_limited e não repete authentication", async () => {
+    let calls = 0;
+    const flaky = {
+      chatContractVersion: () => 1,
+      chatStream: () => {
+        calls++;
+        if (calls === 1) throw Object.assign(new Error("slow"), { code: "rate_limited" });
+        return (async function* () {
+          yield { contract_version: 1, type: "text_delta", text: "ok" };
+          yield { contract_version: 1, type: "completed", finish_reason: "stop" };
+        })();
+      },
+    } as never;
+    const result = await createEngineReviewer(
+      { baseUrl: "http://localhost", models: ["model"] }, "model", flaky,
+    )(target, new AbortController().signal);
+    expect(result.summary).toBe("ok");
+    expect(calls).toBe(2);
+  });
+});

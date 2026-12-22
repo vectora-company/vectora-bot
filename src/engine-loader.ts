@@ -27,12 +27,45 @@ export interface EngineChatEvent {
   [key: string]: unknown;
 }
 
+export interface EngineContractSnapshot {
+  contract_version: number;
+  chat: number;
+  embeddings: number;
+  reranking: number;
+  runs: number;
+  verification: number;
+  tools: number;
+  tool_dispatch: number;
+  tool_policy: number;
+  model_tool_loop: number;
+  tool_result: number;
+}
+
 export interface EngineBinding {
   chatContractVersion(): number;
   chatStream(
     settings: EngineChatSettings,
     request: EngineChatRequest,
   ): AsyncIterable<EngineChatEvent>;
+  /** Snapshot de contratos da Engine; ausente em bindings antigos. */
+  engineContractSnapshot?: () => EngineContractSnapshot;
+  assembleTurn?: HostEngine["assembleTurn"];
+  fallbackChatStream?: HostEngine["fallbackChatStream"];
+  embed?: HostEngine["embed"];
+  transcribeEphemeral?: HostEngine["transcribeEphemeral"];
+  transcriptionContractVersion?: () => number;
+  embeddingContractVersion?: () => number;
+  sqliteLedgerBackupOnline?: HostEngine["sqliteLedgerBackupOnline"];
+  sqliteLedgerVerifyBackup?: HostEngine["sqliteLedgerVerifyBackup"];
+  sqliteLedgerRestore?: HostEngine["sqliteLedgerRestore"];
+}
+
+/** Snapshot da Engine quando o binding oferece; null em binding antigo. */
+export function engineSnapshot(binding: Partial<EngineBinding>): EngineContractSnapshot | null {
+  try {
+    return typeof binding.engineContractSnapshot === "function"
+      ? binding.engineContractSnapshot() : null;
+  } catch { return null; }
 }
 
 export interface LoadedHostEngine {
@@ -68,7 +101,8 @@ export async function loadEngine(
     );
   }
   const expected = ENGINE_CHAT_CONTRACT_VERSION;
-  if (binding.chatContractVersion() !== expected) {
+  const snapshot = engineSnapshot(binding);
+  if ((snapshot ? snapshot.chat : binding.chatContractVersion()) !== expected) {
     throw new Error("Engine chat contract version mismatch. Rebuild the sibling Engine checkout.");
   }
   return { binding: binding as EngineBinding, resolved };
@@ -84,6 +118,21 @@ export const HOST_CONTRACT_VERSIONS = {
 } as const;
 
 export function validateHostVersions(binding: Partial<HostEngine>): void {
+  // Preferir o snapshot da Engine; funções de versão são o fallback.
+  const snapshot = engineSnapshot(binding as Partial<EngineBinding>);
+  if (snapshot) {
+    const fromSnapshot: Record<string, number> = {
+      runContractVersion: snapshot.runs,
+      toolContractVersion: snapshot.tools,
+      toolPolicyContractVersion: snapshot.tool_policy,
+      toolResultContractVersion: snapshot.tool_result,
+      modelToolLoopContractVersion: snapshot.model_tool_loop,
+    };
+    for (const [name, expected] of Object.entries(HOST_CONTRACT_VERSIONS))
+      if (fromSnapshot[name] !== expected)
+        throw new Error(`Contrato da Engine incompatível: ${name}. Reconstrua o checkout irmão da Engine.`);
+    return;
+  }
   for (const [name, expected] of Object.entries(HOST_CONTRACT_VERSIONS)) {
     const version = binding[name as keyof typeof HOST_CONTRACT_VERSIONS];
     if (typeof version !== "function" || version() !== expected) {
@@ -102,7 +151,8 @@ export async function loadHostEngine(env: NodeJS.ProcessEnv = process.env, root?
     "toolChatDefinitions", "validateToolResultOutput", "toolResultToChatMessage",
     "startModelToolLoop", "acceptModelTurn", "submitToolResult", "recoverModelToolLoop",
     "cancelModelToolLoop", "reconcileToolResult", "sqliteToolPolicySave", "sqliteToolPolicyAuthorize",
-    "sqliteToolPolicyRecordApproval"] as const;
+    "sqliteToolPolicyRecordApproval", "engineContractSnapshot", "fallbackChatStream",
+    "embed", "transcribeEphemeral"] as const;
   if (required.some((name) => typeof host[name] !== "function")) {
     throw new Error("Engine binding lacks the host runtime contract. Rebuild the sibling Engine checkout.");
   }
@@ -150,6 +200,8 @@ export async function loadHostEngine(env: NodeJS.ProcessEnv = process.env, root?
     sqliteToolPolicySave: (...args) => policyCall("sqliteToolPolicySave", args),
     sqliteToolPolicyAuthorize: (...args) => policyCall("sqliteToolPolicyAuthorize", args),
     sqliteToolPolicyRecordApproval: (...args) => policyCall("sqliteToolPolicyRecordApproval", args),
+    // Eventos de conversa gravam no mesmo SQLite: mesmo isolamento.
+    sqliteConversationAppendEvent: (...args) => policyCall("sqliteConversationAppendEvent", args),
   }, resolved: loaded.resolved };
 }
 
@@ -162,4 +214,8 @@ export type HostEngine = Pick<typeof import("./engine-contract.js"),
   | "startModelToolLoop" | "acceptModelTurn" | "submitToolResult"
   | "recoverModelToolLoop" | "cancelModelToolLoop" | "reconcileToolResult"
   | "sqliteToolPolicySave" | "sqliteToolPolicyAuthorize" | "sqliteToolPolicyRecordApproval"
+  | "engineContractSnapshot" | "fallbackChatStream" | "embed" | "transcribeEphemeral"
+  | "transcriptionContractVersion" | "embeddingContractVersion"
+  | "sqliteLedgerBackupOnline" | "sqliteLedgerVerifyBackup" | "sqliteLedgerRestore"
+  | "validateConversationEvent" | "sqliteConversationAppendEvent" | "conversationEventContractVersion"
 >;
