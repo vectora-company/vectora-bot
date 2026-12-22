@@ -66,10 +66,11 @@ dependência normal de registry e o postinstall deixa de existir.
 
 ## Estado atual
 
-O servidor de review de PR no GitHub é a parte funcional hoje. Os demais
+O servidor de review de PR no GitHub e o canal Telegram (long polling com
+allowlist e aprovação por botões) são as partes funcionais hoje. Os demais
 canais e o runtime completo do host estão sendo recuperados em fases
-(runtime do host, GitHub completo, WhatsApp, Slack/Discord/Telegram e painel
-de controle), conforme [docs/architecture.md](docs/architecture.md).
+(runtime do host, Telegram, GitHub completo, WhatsApp, Slack/Discord e
+painel de controle), conforme [docs/architecture.md](docs/architecture.md).
 
 ## Uso
 
@@ -79,6 +80,7 @@ suba o servidor:
 ```bash
 vectora-bot config-check   # valida a configuração sem rede
 vectora-bot serve          # webhook + fila de reviews (padrão sem comando)
+vectora-bot telegram       # canal Telegram (long polling, allowlist)
 ```
 
 A referência completa — variáveis, rotas HTTP, GitHub Action, Docker,
@@ -127,7 +129,9 @@ acessar ou publicar reviews. O padrão é self-hosted, sem conta no Services.
 
 ## Licença
 
-AGPL-3.0-only. Veja [LICENSE](LICENSE).
+AGPL-3.0-only. Veja [LICENSE](LICENSE). Partes adaptadas do OpenBot
+(Synthetify Labs) sob autorização comercial informada pelo proprietário
+estão atribuídas e inventariadas em [NOTICE](NOTICE).
 
 
 ## Chat local e operação

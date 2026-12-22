@@ -35,7 +35,8 @@
     "docs/architecture.md",
     "docs/integration.md",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=24.0.0"

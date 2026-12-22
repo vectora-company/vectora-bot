@@ -56,6 +56,23 @@ export class SessionStore {
     });
   }
   close() { this.db.close(); }
+  /** Identidades com sessão persistida, para um adapter retomar entregas
+   * e aprovações pendentes após reinício sem conhecer as sessões. */
+  listIdentities(filter: { channel?: string; operator?: string } = {}): ChannelIdentity[] {
+    const rows = this.db.prepare("SELECT id FROM host_sessions ORDER BY rowid").all() as { id: string }[];
+    const identities: ChannelIdentity[] = [];
+    for (const row of rows) {
+      try {
+        const parts = JSON.parse(row.id) as unknown;
+        if (!Array.isArray(parts) || parts.length !== 4 || parts.some((p) => typeof p !== "string" || !p)) continue;
+        const [operator, channel, user, thread] = parts as string[];
+        if (filter.channel && channel !== filter.channel) continue;
+        if (filter.operator && operator !== filter.operator) continue;
+        identities.push({ operator: operator!, channel: channel!, user: user!, thread: thread! });
+      } catch { /* Sessão de formato desconhecido não é retomável. */ }
+    }
+    return identities;
+  }
   private transaction<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try { const result = fn(); this.db.exec("COMMIT"); return result; }

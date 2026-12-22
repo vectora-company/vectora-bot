@@ -60,9 +60,16 @@ canal e respeitar as regras dele (menções, threads, limites, mídia).
   agente nunca segue instruções vindas do diff.
 - **WhatsApp:** conexão direta da instância do operador, sem relay de
   terceiros. Sessões por conversa, com histórico e memória do agente.
-- **Slack, Discord e Telegram:** ingress direto do operador (Socket Mode,
-  gateway ou webhook no endpoint dele), nunca relay hospedado dependente de
-  conta de terceiros. Manifestos de app com identidade Vectora.
+- **Telegram:** long polling direto da instância do operador na Bot API,
+  sem relay, sem webhook público e sem dependência nova. Allowlist de
+  usuários (e opcionalmente de chats); em grupo o Bot só entra com menção
+  ou reply a ele. Aprovação por botões inline com token curto expirável
+  de uso único, entrega idempotente por `deliveryId` e deduplicação por
+  `update_id`, tudo persistido no SQLite do operador. Preview em
+  streaming e mídia ficam fora da primeira versão.
+- **Slack e Discord:** ingress direto do operador (Socket Mode ou
+  gateway), nunca relay hospedado dependente de conta de terceiros.
+  Manifestos de app com identidade Vectora.
 - **Outros canais** entram pelo mesmo contrato de adapter, sem mudar o
   runtime do host.
 
@@ -120,23 +127,41 @@ recuperada em fases, adaptada para usar a Engine como backend:
    do projeto.
 2. **Runtime do host** — sessões e threads por canal, loop de ferramentas
    sobre o harness da Engine, aprovações e credenciais do operador.
-3. **GitHub completo** — workflows de PR e review rico com contexto e
+3. **Telegram** (parte de #18) — primeiro canal de conversa. Ele vem
+   antes do GitHub completo e do WhatsApp porque é o menor caminho ponta
+   a ponta: long polling dispensa relay, webhook público, pareamento de
+   sessão e dependência nova, então valida o contrato de adapter
+   (identidade, sessão, aprovação no canal, entrega durável) com o
+   mínimo de superfície. WhatsApp exige sessão pareada e biblioteca de
+   protocolo; Slack/Discord exigem gateway e manifestos; o GitHub de
+   review já funciona e pode esperar a fase própria.
+4. **GitHub completo** — workflows de PR e review rico com contexto e
    comentários inline sobre o servidor de review atual.
-4. **WhatsApp** — primeiro canal de conversa, por já ser direto sem relay.
-5. **Slack, Discord e Telegram** — ingress direto substituindo qualquer
-   relay hospedado.
-6. **Painel de controle** — login, configuração e monitoramento, sem chat.
+5. **WhatsApp** — canal de conversa direto sem relay, com pareamento.
+6. **Slack e Discord** (restante de #18) — ingress direto substituindo
+   qualquer relay hospedado.
+7. **Painel de controle** — login, configuração e monitoramento, sem chat.
 
 ### Licença e proveniência do OpenBot
 
-O proprietário informou possuir licença comercial do OpenBot. Antes de
-incorporar código, conferir os termos aplicáveis, inventariar os arquivos
-derivados e preservar os avisos exigidos. A tarefa de proveniência está em
-#20. O histórico Git preserva a importação anterior. A licença AGPL-3.0-only
-deste repositório se aplica ao código próprio do Bot.
+O proprietário informou possuir licença comercial do OpenBot. A atribuição
+foi restaurada em `NOTICE` (Synthetify Labs) e cada arquivo adaptado
+carrega a origem no cabeçalho. Inventário desta entrega: `src/telegram-updates.ts`
+(parser/threadKey/placement/callbacks de `telegram-updates.ts`),
+`src/telegram-render.ts` (HTML de `telegram-render.ts` e chunking de
+`messaging-chunks.ts`), `src/telegram-channel.ts` (subconjunto de
+post/edit/remove/react, teclado de aprovação e retry 429 de
+`telegram-driver.ts`, deduplicação por `update_id` de
+`telegram-transport.ts`) e `src/telegram-api.ts` (cliente novo sobre fetch
+nativo). Não entraram chats, connect, orchestrator, `messaging-*`,
+signal-protocol, remote, api nem apps do bootstrap, e nenhuma dependência
+`effect` ou `@openbot/*` foi importada. Conferir os termos aplicáveis e
+manter o inventário a cada nova incorporação é a tarefa de #20. O histórico
+Git preserva a importação anterior. A licença AGPL-3.0-only deste
+repositório se aplica ao código próprio do Bot.
 
 As fases estão rastreadas em #15 (runtime do host), #16 (GitHub),
-#17 (WhatsApp), #18 (Slack, Discord e Telegram) e #19 (painel).
+#17 (WhatsApp), #18 (Telegram, Slack e Discord) e #19 (painel).
 A distribuição e a operação dos dois modos são acompanhadas em #21.
 A issue #2 reúne os critérios gerais.
 
