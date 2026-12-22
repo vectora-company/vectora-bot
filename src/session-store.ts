@@ -87,7 +87,7 @@ export class SessionStore {
       .get(session, id) as TurnRow | undefined;
     return row ? decode(row) : null;
   }
-  claimMessage(message: ChannelMessage, messagesPerMinute = 30): { session: string; lease?: string; turn: StoredTurn; history: ChatRequest["messages"] } {
+  claimMessage(message: ChannelMessage, messagesPerMinute = 30, turnsPerDay = 0): { session: string; lease?: string; turn: StoredTurn; history: ChatRequest["messages"] } {
     const session = sessionKey(message);
     if (!message.id.trim() || !message.text.trim() || message.text.length > 64_000) throw new Error("Mensagem inválida");
     return this.transaction(() => {
@@ -106,6 +106,14 @@ export class SessionStore {
       const recent = this.db.prepare("SELECT count(*) AS n FROM host_turns WHERE session=? AND created_at>?")
         .get(session, Date.now() - 60_000);
       if (Number(recent?.n) >= messagesPerMinute) throw new Error("Limite de mensagens excedido");
+      if (turnsPerDay !== 0) {
+        if (!Number.isSafeInteger(turnsPerDay) || turnsPerDay < 1)
+          throw new Error("Orçamento diário inválido");
+        const today = this.db.prepare("SELECT count(*) AS n FROM host_turns WHERE session=? AND created_at>?")
+          .get(session, Date.now() - 86_400_000);
+        if (Number(today?.n) >= turnsPerDay)
+          throw new Error("Orçamento diário de turnos excedido para esta sessão");
+      }
       const active = this.db.prepare("SELECT id,status FROM host_turns WHERE session=? AND status IN ('queued','running','approval','executing','recovery') LIMIT 1")
         .get(session);
       const id = randomUUID();

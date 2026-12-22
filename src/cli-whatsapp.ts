@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { loadHostEngine } from "./engine-loader.js";
-import { HostRuntime, type HostOptions } from "./host-runtime.js";
+import { HostRuntime, turnBudgetFromEnv, type HostOptions } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 import {
   WhatsAppChannel,
@@ -63,8 +63,8 @@ async function loadBaileys(): Promise<BaileysModule> {
     return await import(specifier) as BaileysModule;
   } catch {
     throw new Error(
-      "WhatsApp direto requer o pacote opcional @whiskeysockets/baileys instalado junto ao Vectora Bot. " +
-      "Instale-o na mesma instalação global e rode `vectora-bot whatsapp` novamente.",
+      "Não foi possível carregar @whiskeysockets/baileys, dependência do Vectora Bot. " +
+      "Reinstale as dependências do Bot (bun install --ignore-scripts) e rode `vectora-bot whatsapp` novamente.",
     );
   }
 }
@@ -102,6 +102,7 @@ export async function runCliWhatsApp(
     model: config.VECTORA_ENGINE_MODEL,
     approvalUsers: config.VECTORA_WHATSAPP_ALLOWED_USERS.map(normalizeWhatsAppUser),
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
+    ...turnBudgetFromEnv(env),
   };
   const runtime = new HostRuntime(binding, store, channel, options);
   channel.attach({
@@ -119,6 +120,7 @@ export async function runCliWhatsApp(
   mkdirSync(authDir, { recursive: true, mode: 0o700 });
   try { chmodSync(authDir, 0o700); } catch { /* Windows ACLs differ. */ }
   let backoffMs = 1000;
+  const stopSweep = runtime.startSweep();
   try {
     for (const identity of store.listIdentities({ channel: "whatsapp", operator: config.VECTORA_BOT_OPERATOR })) {
       if (!channel.isAuthorizedIdentity(identity)) continue;
@@ -184,6 +186,7 @@ export async function runCliWhatsApp(
     }
     await channel.drain();
   } finally {
+    stopSweep();
     if (!deps.signal) {
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);

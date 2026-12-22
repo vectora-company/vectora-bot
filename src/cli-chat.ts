@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import type { ChannelAdapter, ChannelApproval, ChannelIdentity } from "./channel.js";
 import { loadHostEngine } from "./engine-loader.js";
-import { HostRuntime, type HostOptions } from "./host-runtime.js";
+import { HostRuntime, turnBudgetFromEnv, type HostOptions } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 
 const chatConfig = z.object({
@@ -25,7 +25,7 @@ export async function runCliChat(env: NodeJS.ProcessEnv): Promise<void> {
     parsed.error.issues.map((i) => i.path.join(".")).join(", "));
   const config = parsed.data;
   const options: HostOptions = { operator: "local", baseUrl: config.VECTORA_ENGINE_BASE_URL, model: config.VECTORA_ENGINE_MODEL,
-    ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}) };
+    ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}), ...turnBudgetFromEnv(env) };
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
   const terminal = createInterface({ input: process.stdin, output: process.stdout });

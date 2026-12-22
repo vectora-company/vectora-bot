@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import { loadHostEngine } from "./engine-loader.js";
-import { HostRuntime, type HostOptions } from "./host-runtime.js";
+import { HostRuntime, turnBudgetFromEnv, type HostOptions } from "./host-runtime.js";
 import { SessionStore } from "./session-store.js";
 import { HttpTelegramApi, type TelegramApi } from "./telegram-api.js";
 import { TelegramChannel } from "./telegram-channel.js";
@@ -58,6 +58,7 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     model: config.VECTORA_ENGINE_MODEL,
     approvalUsers: config.VECTORA_TELEGRAM_ALLOWED_USERS,
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
+    ...turnBudgetFromEnv(env),
   };
   const api = deps.api ?? new HttpTelegramApi(config.VECTORA_TELEGRAM_BOT_TOKEN);
   const me = await api.getMe(deps.signal);
@@ -86,6 +87,7 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   }
+  const stopSweep = runtime.startSweep();
   try {
     // Retoma entregas pendentes e reapresenta aprovações das sessões já
     // conhecidas. Turno interrompido fica em recuperação manual: ele é
@@ -104,6 +106,7 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     log(`Vectora Bot no Telegram como @${me.username ?? me.id} (long polling). Ctrl+C para encerrar.`);
     await channel.run(signal);
   } finally {
+    stopSweep();
     if (!deps.signal) {
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);
