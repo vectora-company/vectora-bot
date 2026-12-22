@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
 import type { ApprovalRequest } from "./engine-contract.js";
 import type { SessionStore } from "./session-store.js";
+import { textChunks } from "./channel-text.js";
 
 export interface WhatsAppMessageKey {
   id?: string | null;
@@ -87,18 +88,7 @@ export function whatsappText(message: WhatsAppInbound): string {
     body?.documentMessage?.caption ?? "").trim();
 }
 export function whatsappChunks(text: string, limit = TEXT_LIMIT): string[] {
-  if (!text) return ["(resposta vazia)"];
-  const chunks: string[] = [];
-  let rest = text;
-  while (rest.length > limit) {
-    let cut = rest.lastIndexOf("\n", limit);
-    if (cut < limit / 2) cut = rest.lastIndexOf(" ", limit);
-    if (cut < limit / 2) cut = limit;
-    chunks.push(rest.slice(0, cut).trimEnd());
-    rest = rest.slice(cut).trimStart();
-  }
-  if (rest) chunks.push(rest);
-  return chunks;
+  return textChunks(text, limit);
 }
 
 interface ApprovalRow {

@@ -347,3 +347,46 @@ argumentos completos e pedem `aprovar <código>` ou `recusar <código>`; em
 grupo sem allowlist explícita, o detalhe vai para a DM de quem pediu.
 Mensagens têm inbox durável, deduplicação, reconexão com backoff e entrega
 por chunks com registro idempotente.
+
+## Canal Slack direto
+
+Socket Mode direto da instância do operador, sem Request URL pública nem
+relay. Crie o app com `deploy/slack/manifest.yaml`, use `assets/logo.png`
+como ícone provisório e gere um app-level token com `connections:write`.
+
+| Variável | Valor |
+| --- | --- |
+| `VECTORA_SLACK_APP_TOKEN` | Token `xapp-` do Socket Mode |
+| `VECTORA_SLACK_BOT_TOKEN` | Token `xoxb-` do bot |
+| `VECTORA_SLACK_ALLOWED_USERS` | IDs de usuários autorizados |
+| `VECTORA_SLACK_ALLOWED_CHANNELS` | Opcional: IDs de canais autorizados |
+
+```bash
+vectora-bot slack
+```
+
+DM entra direto; canal exige `app_mention`. Threads são preservadas,
+envelopes são confirmados, eventos têm inbox durável/dedupe/replay,
+rate limit respeita `Retry-After` e aprovações usam botões com token de uso
+único. Detalhe de aprovação em canal sem allowlist explícita vai para a DM.
+
+## Canal Discord direto
+
+Gateway direto da instância do operador. Veja `deploy/discord/README.md`
+para ícone provisório, intents e permissões mínimas.
+
+| Variável | Valor |
+| --- | --- |
+| `VECTORA_DISCORD_BOT_TOKEN` | Token do bot do operador |
+| `VECTORA_DISCORD_ALLOWED_USERS` | IDs de usuários autorizados |
+| `VECTORA_DISCORD_ALLOWED_CHANNELS` | Opcional: IDs de canais autorizados |
+| `VECTORA_DISCORD_ALLOWED_GUILDS` | Opcional: IDs de guilds autorizadas |
+
+```bash
+vectora-bot discord
+```
+
+DM entra direto; guild exige menção ao bot. Heartbeat com jitter/ACK,
+resume, reconnect e invalid-session seguem o Gateway. Mensagens e
+interações têm inbox durável/dedupe/replay; aprovações usam botões e detalhe
+em canal sem allowlist explícita vai para a DM.

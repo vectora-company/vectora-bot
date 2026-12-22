@@ -19,3 +19,5 @@ export * from "./telegram-updates.js";
 export * from "./telegram-render.js";
 export * from "./telegram-channel.js";
 export * from "./whatsapp-channel.js";
+export * from "./slack-channel.js";
+export * from "./discord-channel.js";
