@@ -75,7 +75,10 @@ export async function runCliTelegram(env: NodeJS.ProcessEnv, deps: CliTelegramDe
     ...(config.VECTORA_TELEGRAM_ALLOWED_CHATS ? { allowedChats: config.VECTORA_TELEGRAM_ALLOWED_CHATS } : {}),
     log: (message) => console.error(message),
   });
-  const runtime = new HostRuntime(binding, store, channel, options);
+  const runtime = new HostRuntime(binding, store, channel, {
+    ...options, channelName: "telegram",
+    authorizeIdentity: (identity) => channel.isAuthorizedIdentity(identity),
+  });
   channel.attach({
     receive: (message) => runtime.receive(message),
     approve: (answer) => runtime.approve(answer),

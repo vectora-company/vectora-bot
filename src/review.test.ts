@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubReviews } from "./github.js";
-import { bearerMatches, handleReview, reviewKey, type ReviewHost, type ReviewInput } from "./review.js";
+import { bearerMatches, handleReview, normalizeReviewResult, reviewKey, type ReviewHost, type ReviewInput } from "./review.js";
 import { SqliteReviewStore } from "./review-store.js";
 
 const input: ReviewInput = {
@@ -73,6 +73,21 @@ describe("review boundary", () => {
     expect(h.publishOnce).toHaveBeenCalledTimes(1);
   });
 
+  it("rebaixa approve com finding high/critical deterministicamente", async () => {
+    expect(normalizeReviewResult({ summary: "x", verdict: "approve",
+      findings: [{ path: "a.ts", line: 1, severity: "high", title: "t", body: "b" }] }).verdict)
+      .toBe("request_changes");
+    expect(normalizeReviewResult({ summary: "x", verdict: "approve",
+      findings: [{ path: "a.ts", line: 1, severity: "low", title: "t", body: "b" }] }).verdict)
+      .toBe("approve");
+    const h = host();
+    h.runReview = async () => ({ summary: "ok", verdict: "approve" as const,
+      findings: [{ path: "a.ts", line: 1, severity: "critical" as const, title: "t", body: "b" }] });
+    let published: unknown;
+    h.publishOnce = async (_input, result) => { published = result; return { url: "https://x" }; };
+    expect((await handleReview(request(), h)).status).toBe(200);
+    expect((published as { verdict: string }).verdict).toBe("request_changes");
+  });
   it("returns running for a concurrent request", async () => {
     const h = host();
     let finish!: () => void;
@@ -139,6 +154,14 @@ describe("GitHub installation adapter", () => {
     expect(calls.filter((call) => call.init?.method === "POST")).toHaveLength(1);
   });
 
+  it("não revisa PR fechado/merged", async () => {
+    const github = new GitHubReviews(async () => ({
+      botUserId: 7,
+      request: async () => Response.json({ number: 42, title: "PR", state: "closed",
+        merged: true, head: { sha: input.headSha } }),
+    }));
+    expect(await github.target(input)).toBeNull();
+  });
   it("refuses a revoked installation", async () => {
     const github = new GitHubReviews(async () => null);
     expect(await github.target(input)).toBeNull();

@@ -74,6 +74,49 @@ describe("sessões locais", () => {
       expect(() => runtime.startSweep(10)).toThrow();
     } finally { f.close(); }
   });
+  it("varredura não entrega outbox de outro canal nem de usuário removido", async () => {
+    const f = fixture();
+    try {
+      const mine = { ...who, channel: "telegram", user: "alice", thread: "1:main" };
+      const otherChannel = { ...who, channel: "slack", user: "alice", thread: "C1:1" };
+      const removed = { ...who, channel: "telegram", user: "mallory", thread: "2:main" };
+      for (const [identity, id] of [[mine, "a"], [otherChannel, "b"], [removed, "c"]] as const) {
+        const claim = f.store.claimMessage({ ...identity, id, text: "olá" });
+        f.store.save(claim.session, claim.lease!, claim.turn.id, "cancelled", null, `resposta ${id}`);
+        f.store.release(claim.session, claim.lease!);
+      }
+      const sent: string[] = [];
+      const engine = { toolContractVersion: () => 1 } as unknown as HostEngine;
+      const channel: ChannelAdapter = {
+        async send(_who, text) { sent.push(text); },
+        async requestApproval() {},
+      };
+      const runtime = new HostRuntime(engine, f.store, channel, {
+        operator: "op", baseUrl: "http://localhost/v1", model: "test",
+        channelName: "telegram",
+        authorizeIdentity: (identity) => identity.user === "alice",
+      });
+      expect(await runtime.sweep()).toEqual({ identities: 1, failures: 0 });
+      expect(sent).toEqual(["resposta a"]);
+    } finally { f.close(); }
+  });
+  it("aplica tetos por usuário, canal e operador além da sessão", () => {
+    const f = fixture();
+    try {
+      const limits = { turnsPerDayPerUser: 1, turnsPerDayPerChannel: 2, turnsPerDayPerOperator: 2 };
+      f.store.claimMessage({ ...who, id: "one", text: "a" }, 30, 0, limits);
+      // Outra thread do mesmo usuário não fura o teto por usuário.
+      expect(() => f.store.claimMessage(
+        { ...who, thread: "two", id: "two", text: "b" }, 30, 0, limits)).toThrow(/usuário/);
+      f.store.claimMessage({ ...who, user: "bob", id: "three", text: "c" }, 30, 0, limits);
+      // Terceiro usuário estoura canal e operador.
+      expect(() => f.store.claimMessage(
+        { ...who, user: "carol", id: "four", text: "d" }, 30, 0, limits)).toThrow(/canal|operador/);
+      expect(turnBudgetFromEnv({ VECTORA_BOT_TURNS_PER_DAY_PER_OPERATOR: "9" }))
+        .toEqual({ scopeLimits: { turnsPerDayPerOperator: 9 } });
+      expect(() => turnBudgetFromEnv({ VECTORA_BOT_TURNS_PER_DAY_PER_CHANNEL: "x" })).toThrow();
+    } finally { f.close(); }
+  });
   it("recusa efeitos com lease liberado", () => {
     const f = fixture();
     try {

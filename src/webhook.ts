@@ -9,7 +9,14 @@ const MAX_WEBHOOK_BYTES = 1024 * 1024;
 const positiveId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const pullRequestSchema = z.object({
   number: positiveId,
-  head: z.object({ sha: z.string() }),
+  draft: z.boolean().optional(),
+  state: z.string().optional(),
+  author_association: z.string().optional(),
+  head: z.object({
+    sha: z.string(),
+    repo: z.object({ full_name: z.string().optional(), fork: z.boolean().optional() })
+      .nullable().optional(),
+  }),
   user: z.object({ login: z.string(), type: z.string().optional() }).nullable().optional(),
 });
 const eventSchema = z.object({
@@ -26,6 +33,7 @@ const eventSchema = z.object({
     id: positiveId,
     body: z.string().max(100_000),
     author_association: z.string().optional(),
+    pull_request_url: z.string().max(2048).optional(),
     user: z.object({ login: z.string(), type: z.string().optional() }).nullable().optional(),
   }).optional(),
   check_run: z.object({
@@ -44,15 +52,35 @@ const eventSchema = z.object({
 
 export interface GitHubWebhookOptions {
   botLogin?: string;
+  /** author_association aceitas para disparar review pago. */
+  allowedAssociations?: readonly string[];
+  /** Permitir PR vindo de fork (padrão: não). */
+  allowForks?: boolean;
+  /** Teto de reviews enfileirados por repo/instalação em 24h; 0 = sem teto. */
+  maxReviewsPerDay?: number;
+  /** Repositório habilitado na configuração do operador. */
+  isRepositoryEnabled?: (repository: string) => boolean;
+  now?: () => number;
+}
+
+export const DEFAULT_ALLOWED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"] as const;
+
+export function associationAllowed(
+  association: string | undefined, options: GitHubWebhookOptions = {},
+): boolean {
+  const allowed = options.allowedAssociations ?? DEFAULT_ALLOWED_ASSOCIATIONS;
+  return allowed.includes((association ?? "").toUpperCase());
 }
 
 function normalizedLogin(login: string): string {
   return login.trim().toLowerCase().replace(/\[bot\]$/, "");
 }
 
-function isBotReviewer(login: string, type: string | undefined, configured?: string): boolean {
-  if (configured) return normalizedLogin(login) === normalizedLogin(configured);
-  return type === "Bot" || login.toLowerCase().endsWith("[bot]");
+function isBotReviewer(login: string, _type: string | undefined, configured?: string): boolean {
+  // Só o login do bot configurado/derivado do GitHub App; qualquer outro
+  // bot revisor não dispara review pago nesta instância.
+  if (!configured) return false;
+  return normalizedLogin(login) === normalizedLogin(configured);
 }
 
 function mentionsBot(body: string, configured?: string): boolean {
@@ -77,7 +105,16 @@ export function reviewInputFromGitHubEvent(
     deliveryId: deliveryId ?? "",
   };
   if (eventName === "pull_request" && event.pull_request) {
+    // Draft e PR fechado não gastam modelo.
+    if (event.pull_request.draft) return null;
+    if (event.pull_request.state && event.pull_request.state !== "open") return null;
     if (["opened", "synchronize", "reopened", "ready_for_review"].includes(event.action)) {
+      if (!associationAllowed(event.pull_request.author_association, options)) return null;
+      const headRepo = event.pull_request.head.repo;
+      const fromFork = Boolean(headRepo?.fork) || Boolean(headRepo?.full_name &&
+        headRepo.full_name.toLowerCase() !== event.repository.full_name.toLowerCase());
+      if (fromFork && !options.allowForks) return null;
+      if (event.pull_request.user?.type === "Bot") return null;
       return parseReviewInput({ ...base, pullRequest: event.pull_request.number,
         headSha: event.pull_request.head.sha, trigger: "pull_request" });
     }
@@ -90,12 +127,18 @@ export function reviewInputFromGitHubEvent(
     return null;
   }
   if ((eventName === "issue_comment" || eventName === "pull_request_review_comment") &&
-      event.action === "created" && event.comment && event.issue?.pull_request) {
-    const association = event.comment.author_association ?? "";
-    if (!["OWNER", "MEMBER", "COLLABORATOR"].includes(association)) return null;
+      event.action === "created" && event.comment) {
+    // issue_comment traz issue.pull_request; pull_request_review_comment
+    // traz comment.pull_request_url (…/pulls/{n}) e pull_request no topo.
+    const pullNumber = event.issue?.pull_request ? event.issue.number
+      : event.pull_request?.number ??
+        Number(/\/pulls\/(\d+)$/.exec(event.comment.pull_request_url ?? "")?.[1] ?? NaN);
+    if (!Number.isSafeInteger(pullNumber) || pullNumber < 1) return null;
+    if (event.pull_request?.draft) return null;
+    if (!associationAllowed(event.comment.author_association, options)) return null;
     if (event.comment.user?.type === "Bot") return null;
     if (!mentionsBot(event.comment.body, options.botLogin)) return null;
-    return parseReviewInput({ ...base, pullRequest: event.issue.number,
+    return parseReviewInput({ ...base, pullRequest: pullNumber,
       headSha: LATEST_HEAD_SHA, trigger: "mention",
       idempotencyScope: `mention:${event.comment.id}` });
   }
@@ -158,6 +201,8 @@ export async function handleGitHubWebhook(request: Request, secret: string, host
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
   if (!input) return new Response(null, { status: 204 });
+  const gate = enqueueGate(input, queue, options);
+  if (gate) return gate;
   if (queue) {
     try {
       return Response.json({ status: "queued", key: queue.enqueue(input) }, { status: 202 });
@@ -180,11 +225,29 @@ export async function handleGitHubWebhook(request: Request, secret: string, host
   });
 }
 
+/**
+ * Portão de gasto antes de enfileirar: repositório desabilitado na config
+ * e teto diário por repo/instalação. Retorna a resposta de recusa ou null.
+ */
+export function enqueueGate(
+  input: ReviewInput, queue: SqliteReviewQueue | undefined, options: GitHubWebhookOptions,
+): Response | null {
+  if (options.isRepositoryEnabled && !options.isRepositoryEnabled(input.repository))
+    return Response.json({ status: "ignored", reason: "repository_disabled" }, { status: 200 });
+  const cap = options.maxReviewsPerDay ?? 0;
+  if (queue && cap > 0 && !queue.exists(input)) {
+    const now = (options.now ?? Date.now)();
+    if (queue.countRecent(input.repository, input.installationId, now - 86_400_000) >= cap)
+      return Response.json({ error: "daily_review_limit" }, { status: 429 });
+  }
+  return null;
+}
+
 /** Standalone host entry point. Bind locally by default and terminate TLS at the host proxy. */
 export function startWebhookServer(options: {
   host: ReviewHost; secret: string; port: number; hostname?: string; reviewToken?: string; queue?: SqliteReviewQueue;
   botLogin?: string;
-}): Server {
+} & GitHubWebhookOptions): Server {
   if (!options.secret) throw new Error("A GitHub webhook secret is required");
   const server = createServer(async (incoming, outgoing) => {
     const pathname = new URL(incoming.url ?? "/", "http://localhost").pathname;
@@ -247,13 +310,14 @@ export function startWebhookServer(options: {
           let input;
           try { input = await readReviewInput(request); } catch { /* Invalid request below. */ }
           if (!input) response = Response.json({ error: "invalid_request" }, { status: 400 });
-          else response = Response.json({ status: "queued", key: options.queue.enqueue(input) }, { status: 202 });
+          else response = enqueueGate(input, options.queue, options) ??
+            Response.json({ status: "queued", key: options.queue.enqueue(input) }, { status: 202 });
         }
       } else response = reviewRoute
         ? await handleReview(request, { authenticate: async (req) => bearerMatches(req.headers.get("authorization"), options.reviewToken ?? ""),
             resolveTarget: (input) => options.host.resolveTarget(input), runReview: (target, signal) => options.host.runReview(target, signal),
             publishOnce: (input, result, key) => options.host.publishOnce(input, result, key), store: options.host.store })
-        : await handleGitHubWebhook(request, options.secret, options.host, options.queue, { botLogin: options.botLogin });
+        : await handleGitHubWebhook(request, options.secret, options.host, options.queue, options);
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     } catch {

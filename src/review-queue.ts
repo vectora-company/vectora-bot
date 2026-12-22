@@ -14,14 +14,33 @@ export class SqliteReviewQueue {
       attempts INTEGER NOT NULL DEFAULT 0, available_at INTEGER NOT NULL,
       owner TEXT, lease_until INTEGER NOT NULL DEFAULT 0, error TEXT
     )`);
+    const columns = db.prepare("PRAGMA table_info(vectora_bot_review_jobs)").all();
+    if (!columns.some((column) => column.name === "created_at"))
+      db.exec("ALTER TABLE vectora_bot_review_jobs ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
   }
 
   enqueue(value: ReviewInput): string {
     const input = parseReviewInput(value);
     const key = reviewKey(input);
-    this.db.prepare(`INSERT INTO vectora_bot_review_jobs(job_key,input,available_at)
-      VALUES (?,?,?) ON CONFLICT(job_key) DO NOTHING`).run(key, JSON.stringify(input), this.now());
+    this.db.prepare(`INSERT INTO vectora_bot_review_jobs(job_key,input,available_at,created_at)
+      VALUES (?,?,?,?) ON CONFLICT(job_key) DO NOTHING`)
+      .run(key, JSON.stringify(input), this.now(), this.now());
     return key;
+  }
+
+  exists(value: ReviewInput): boolean {
+    const key = reviewKey(parseReviewInput(value));
+    return Boolean(this.db.prepare(
+      "SELECT 1 FROM vectora_bot_review_jobs WHERE job_key=?").get(key));
+  }
+
+  /** Reviews enfileirados nas últimas 24h para o repo/instalação (teto de gasto). */
+  countRecent(repository: string, installationId: number, sinceMs: number): number {
+    const row = this.db.prepare(`SELECT count(*) AS n FROM vectora_bot_review_jobs
+      WHERE created_at>=? AND lower(json_extract(input,'$.repository'))=lower(?)
+        AND json_extract(input,'$.installationId')=?`)
+      .get(sinceMs, repository, installationId);
+    return Number(row?.n ?? 0);
   }
 
   status(key: string): { status: string; receipt?: { url: string } } | null {

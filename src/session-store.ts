@@ -25,6 +25,14 @@ const decode = (row: TurnRow): StoredTurn => ({
 });
 export const LEASE_MS = 60_000;
 
+/** Tetos de gasto além da sessão: por usuário, canal e operador. */
+export interface ScopeLimits {
+  messagesPerMinutePerUser?: number;
+  turnsPerDayPerUser?: number;
+  turnsPerDayPerChannel?: number;
+  turnsPerDayPerOperator?: number;
+}
+
 /** One operator database, shared with the Engine policy ledger. */
 export class SessionStore {
   readonly db: DatabaseSync;
@@ -42,17 +50,35 @@ export class SessionStore {
       CREATE TABLE IF NOT EXISTS host_outbox (
         turn_id TEXT PRIMARY KEY, session TEXT NOT NULL, text TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0);`);
     const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-    if (version > 2) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
+    if (version > 3) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
     if (version < 1) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "message")) this.db.exec("ALTER TABLE host_turns ADD COLUMN message TEXT");
-      this.db.exec("PRAGMA user_version=1");
+      this.db.exec("PRAGMA user_version=3");
+    });
+    if (version < 3) this.transaction(() => {
+      const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
+      for (const column of ["operator", "channel", "user_id"])
+        if (!columns.some((c) => c.name === column))
+          this.db.exec(`ALTER TABLE host_turns ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+      // Backfill a partir da chave de sessão JSON [operador, canal, usuário, thread].
+      const rows = this.db.prepare(
+        "SELECT id,session FROM host_turns WHERE operator=''").all() as { id: string; session: string }[];
+      for (const row of rows) {
+        try {
+          const parts = JSON.parse(row.session) as unknown;
+          if (Array.isArray(parts) && parts.length === 4)
+            this.db.prepare("UPDATE host_turns SET operator=?,channel=?,user_id=? WHERE id=?")
+              .run(String(parts[0]), String(parts[1]), String(parts[2]), row.id);
+        } catch { /* sessão desconhecida fica fora dos tetos por escopo */ }
+      }
+      this.db.exec("PRAGMA user_version=3");
     });
     if (version < 2) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "created_at"))
         this.db.exec("ALTER TABLE host_turns ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
-      this.db.exec("PRAGMA user_version=2");
+      this.db.exec("PRAGMA user_version=3");
     });
   }
   close() { this.db.close(); }
@@ -87,7 +113,8 @@ export class SessionStore {
       .get(session, id) as TurnRow | undefined;
     return row ? decode(row) : null;
   }
-  claimMessage(message: ChannelMessage, messagesPerMinute = 30, turnsPerDay = 0): { session: string; lease?: string; turn: StoredTurn; history: ChatRequest["messages"] } {
+  claimMessage(message: ChannelMessage, messagesPerMinute = 30, turnsPerDay = 0,
+    scopeLimits: ScopeLimits = {}): { session: string; lease?: string; turn: StoredTurn; history: ChatRequest["messages"] } {
     const session = sessionKey(message);
     if (!message.id.trim() || !message.text.trim() || message.text.length > 64_000) throw new Error("Mensagem inválida");
     return this.transaction(() => {
@@ -114,17 +141,45 @@ export class SessionStore {
         if (Number(today?.n) >= turnsPerDay)
           throw new Error("Orçamento diário de turnos excedido para esta sessão");
       }
+      // Tetos por escopo: trocar de thread/canal não fura o orçamento do
+      // usuário, do canal nem do operador que paga o modelo.
+      const scopeChecks: [number | undefined, string, unknown[], string][] = [
+        [scopeLimits.messagesPerMinutePerUser,
+          "SELECT count(*) AS n FROM host_turns WHERE operator=? AND channel=? AND user_id=? AND created_at>?",
+          [message.operator, message.channel, message.user, Date.now() - 60_000],
+          "Limite de mensagens excedido para este usuário"],
+        [scopeLimits.turnsPerDayPerUser,
+          "SELECT count(*) AS n FROM host_turns WHERE operator=? AND channel=? AND user_id=? AND created_at>?",
+          [message.operator, message.channel, message.user, Date.now() - 86_400_000],
+          "Orçamento diário de turnos excedido para este usuário"],
+        [scopeLimits.turnsPerDayPerChannel,
+          "SELECT count(*) AS n FROM host_turns WHERE operator=? AND channel=? AND created_at>?",
+          [message.operator, message.channel, Date.now() - 86_400_000],
+          "Orçamento diário de turnos excedido para este canal"],
+        [scopeLimits.turnsPerDayPerOperator,
+          "SELECT count(*) AS n FROM host_turns WHERE operator=? AND created_at>?",
+          [message.operator, Date.now() - 86_400_000],
+          "Orçamento diário de turnos excedido para este operador"],
+      ];
+      for (const [limit, sql, params, messageText] of scopeChecks) {
+        if (limit === undefined || limit === 0) continue;
+        if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Orçamento por escopo inválido");
+        const row = this.db.prepare(sql).get(...(params as never[]));
+        if (Number(row?.n) >= limit) throw new Error(messageText);
+      }
       const active = this.db.prepare("SELECT id,status FROM host_turns WHERE session=? AND status IN ('queued','running','approval','executing','recovery') LIMIT 1")
         .get(session);
       const id = randomUUID();
       if (active) {
-        this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status,message,created_at) VALUES (?,?,?,?,'queued',?,?)")
-          .run(id, session, message.id, inputHash, JSON.stringify(message), Date.now());
+        this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status,message,created_at,operator,channel,user_id) VALUES (?,?,?,?,'queued',?,?,?,?,?)")
+          .run(id, session, message.id, inputHash, JSON.stringify(message), Date.now(),
+            message.operator, message.channel, message.user);
         return { session, turn: { id, status: "queued", checkpoint: null, response: null }, history };
       }
       const lease = this.acquire(session);
-      this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status,message,created_at) VALUES (?,?,?,?,'running',?,?)")
-        .run(id, session, message.id, inputHash, JSON.stringify(message), Date.now());
+      this.db.prepare("INSERT INTO host_turns(id,session,message_id,input_hash,status,message,created_at,operator,channel,user_id) VALUES (?,?,?,?,'running',?,?,?,?,?)")
+        .run(id, session, message.id, inputHash, JSON.stringify(message), Date.now(),
+          message.operator, message.channel, message.user);
       return { session, lease, turn: { id, status: "running", checkpoint: null, response: null }, history };
     });
   }

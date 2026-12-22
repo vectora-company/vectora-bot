@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ChatCompletion, ChatRequest, ToolContract, ToolResult } from "./engine-contract.js";
 import type { HostEngine } from "./engine-loader.js";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
-import { LEASE_MS, SessionStore, type Checkpoint } from "./session-store.js";
+import { LEASE_MS, SessionStore, type Checkpoint, type ScopeLimits } from "./session-store.js";
 import { executeHostTool, hostTools, hostToolName, providerToolName } from "./tools.js";
 
 export interface HostOptions {
@@ -12,6 +12,12 @@ export interface HostOptions {
   /** Teto de turnos por sessão em 24h; 0/ausente = sem teto diário. */
   turnsPerDay?: number;
   persona?: string;
+  /** Canal deste runtime; a varredura nunca toca sessões de outro canal. */
+  channelName?: string;
+  /** Allowlist atual do canal; usuário removido não executa nem recebe. */
+  authorizeIdentity?: (identity: ChannelIdentity) => boolean;
+  /** Tetos por usuário/canal/operador além do teto por sessão. */
+  scopeLimits?: ScopeLimits;
 }
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const operation = () => randomUUID();
@@ -47,7 +53,12 @@ export class HostRuntime {
   async receive(message: ChannelMessage, signal?: AbortSignal): Promise<void> {
     this.assertOperator(message);
     await this.expireApprovals(message);
-    const claim = this.store.claimMessage(message, this.options.messagesPerMinute ?? 30, this.options.turnsPerDay ?? 0);
+    const perMinute = this.options.messagesPerMinute ?? 30;
+    const claim = this.store.claimMessage(message, perMinute, this.options.turnsPerDay ?? 0, {
+      messagesPerMinutePerUser: perMinute,
+      ...(this.options.turnsPerDay ? { turnsPerDayPerUser: this.options.turnsPerDay } : {}),
+      ...this.options.scopeLimits,
+    });
     if (claim.lease) await this.start(message, claim.session, claim.lease, claim.turn.id, claim.history, signal);
     await this.pump(message, signal);
   }
@@ -96,6 +107,10 @@ export class HostRuntime {
       const next = this.store.claimQueued(session);
       if (!next) return;
       this.assertOperator(next.message);
+      if (this.options.channelName && next.message.channel !== this.options.channelName)
+        throw new Error("Turno enfileirado pertence a outro canal");
+      if (this.options.authorizeIdentity && !this.options.authorizeIdentity(next.message))
+        throw new Error("Usuário não está mais na allowlist do canal");
       await this.start(next.message, session, next.lease, next.turn.id, next.history, signal);
     }
   }
@@ -107,7 +122,11 @@ export class HostRuntime {
    */
   async sweep(): Promise<{ identities: number; failures: number }> {
     let failures = 0;
-    const identities = this.store.listIdentities({ operator: this.options.operator });
+    const identities = this.store.listIdentities({
+      operator: this.options.operator,
+      ...(this.options.channelName ? { channel: this.options.channelName } : {}),
+    }).filter((identity) => !this.options.authorizeIdentity ||
+      this.options.authorizeIdentity(identity));
     for (const identity of identities) {
       try {
         await this.expireApprovals(identity);
@@ -364,11 +383,30 @@ async function nextWithSignal<T>(iterator: AsyncIterator<T>, signal?: AbortSigna
 }
 
 /** Orçamento diário do operador via ambiente; ausente = sem teto. */
-export function turnBudgetFromEnv(env: NodeJS.ProcessEnv): { turnsPerDay?: number } {
-  const raw = env.VECTORA_BOT_TURNS_PER_DAY?.trim();
-  if (!raw) return {};
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 1)
-    throw new Error("VECTORA_BOT_TURNS_PER_DAY deve ser um inteiro positivo");
-  return { turnsPerDay: value };
+export function turnBudgetFromEnv(env: NodeJS.ProcessEnv): {
+  turnsPerDay?: number; scopeLimits?: ScopeLimits;
+} {
+  const parse = (key: string): number | undefined => {
+    const raw = env[key]?.trim();
+    if (!raw) return undefined;
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < 1)
+      throw new Error(`${key} deve ser um inteiro positivo`);
+    return value;
+  };
+  const turnsPerDay = parse("VECTORA_BOT_TURNS_PER_DAY");
+  const scopeLimits: ScopeLimits = {
+    ...(parse("VECTORA_BOT_TURNS_PER_DAY_PER_USER")
+      ? { turnsPerDayPerUser: parse("VECTORA_BOT_TURNS_PER_DAY_PER_USER") } : {}),
+    ...(parse("VECTORA_BOT_TURNS_PER_DAY_PER_CHANNEL")
+      ? { turnsPerDayPerChannel: parse("VECTORA_BOT_TURNS_PER_DAY_PER_CHANNEL") } : {}),
+    ...(parse("VECTORA_BOT_TURNS_PER_DAY_PER_OPERATOR")
+      ? { turnsPerDayPerOperator: parse("VECTORA_BOT_TURNS_PER_DAY_PER_OPERATOR") } : {}),
+    ...(parse("VECTORA_BOT_MESSAGES_PER_MINUTE_PER_USER")
+      ? { messagesPerMinutePerUser: parse("VECTORA_BOT_MESSAGES_PER_MINUTE_PER_USER") } : {}),
+  };
+  return {
+    ...(turnsPerDay ? { turnsPerDay } : {}),
+    ...(Object.keys(scopeLimits).length ? { scopeLimits } : {}),
+  };
 }

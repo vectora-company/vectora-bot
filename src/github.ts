@@ -1,6 +1,6 @@
 // GitHub operations use an installation-scoped client supplied by the host.
 import { z } from "zod";
-import type { ReviewFinding, ReviewInput, ReviewResult, ReviewTarget } from "./review.js";
+import { normalizeReviewResult, type ReviewFinding, type ReviewInput, type ReviewResult, type ReviewTarget } from "./review.js";
 
 export interface InstallationClient {
   /** Only GitHub API paths supplied by this module are passed here. */
@@ -25,9 +25,14 @@ const pullSchema = z.object({
   title: z.string().max(1000),
   body: z.string().max(100_000).nullable().optional(),
   draft: z.boolean().optional(),
+  state: z.string().max(20).optional(),
+  merged: z.boolean().optional(),
+  author_association: z.string().max(40).optional(),
   user: z.object({ login: z.string().max(100) }).nullable().optional(),
   base: z.object({ ref: z.string().max(255), sha: z.string().regex(/^[a-f0-9]{40}$/) }).optional(),
-  head: z.object({ ref: z.string().max(255).optional(), sha: z.string().regex(/^[a-f0-9]{40}$/) }),
+  head: z.object({ ref: z.string().max(255).optional(), sha: z.string().regex(/^[a-f0-9]{40}$/),
+    repo: z.object({ full_name: z.string().max(200).optional(), fork: z.boolean().optional() })
+      .nullable().optional() }),
 });
 const fileSchema = z.object({
   filename: z.string().min(1).max(1024),
@@ -173,6 +178,8 @@ export class GitHubReviews {
     if (response.status === 403 || response.status === 404) return null;
     const pull = await json(response, pullSchema, 256 * 1024);
     if (pull.number !== input.pullRequest) return null;
+    // PR fechado/merged não é revisado (terminal, sem gastar modelo).
+    if ((pull.state && pull.state !== "open") || pull.merged) return null;
     if (input.headSha !== LATEST_HEAD_SHA && pull.head.sha !== input.headSha) {
       return {
         repository: input.repository,
@@ -261,6 +268,12 @@ export class GitHubReviews {
       ...(pull.base?.ref ? { baseRef: pull.base.ref } : {}),
       ...(pull.head.ref ? { headRef: pull.head.ref } : {}),
       ...(pull.user?.login ? { author: pull.user.login } : {}),
+      ...(pull.author_association ? { authorAssociation: pull.author_association } : {}),
+      fromFork: Boolean(pull.head.repo?.fork) ||
+        Boolean(pull.head.repo?.full_name &&
+          pull.head.repo.full_name.toLowerCase() !== input.repository.toLowerCase()),
+      draft: Boolean(pull.draft),
+      ...(pull.state ? { state: pull.state } : {}),
       diff,
       files,
       checks,
@@ -304,9 +317,10 @@ export class GitHubReviews {
         `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}: ${finding.body}`).join("\n")}`
       : "";
     const body = `${result.summary}${extra}\n\n${marker}`.slice(0, 65_000);
-    const event = result.verdict === "approve"
+    const normalized = normalizeReviewResult(result);
+    const event = normalized.verdict === "approve"
       ? "APPROVE"
-      : result.verdict === "request_changes" ? "REQUEST_CHANGES" : "COMMENT";
+      : normalized.verdict === "request_changes" ? "REQUEST_CHANGES" : "COMMENT";
     const payload = {
       commit_id: input.headSha,
       body,

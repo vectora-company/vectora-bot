@@ -1,5 +1,5 @@
 import type { EngineBinding } from "./engine-loader.js";
-import type { ReviewResult, ReviewTarget } from "./review.js";
+import { normalizeReviewResult, type ReviewResult, type ReviewTarget } from "./review.js";
 
 const MAX_REVIEW_CHARACTERS = 120_000;
 
@@ -31,7 +31,7 @@ function parseReview(text: string): ReviewResult {
         side: f.side === "LEFT" ? "LEFT" as const : "RIGHT" as const,
         severity, title: f.title.slice(0, 300), body: f.body.slice(0, 8000) }];
     }).slice(0, 50) : [];
-    return { summary: value.summary.slice(0, 60_000), verdict, findings };
+    return normalizeReviewResult({ summary: value.summary.slice(0, 60_000), verdict, findings });
   } catch {
     return { summary: text.slice(0, 60_000), verdict: "comment", findings: [] };
   }

@@ -71,7 +71,10 @@ async function runChannel(
     ...(config.VECTORA_ENGINE_API_KEY ? { apiKey: config.VECTORA_ENGINE_API_KEY } : {}),
     ...turnBudgetFromEnv(env),
   };
-  const runtime = new HostRuntime(binding, store, channel, options);
+  const runtime = new HostRuntime(binding, store, channel, {
+    ...options, channelName,
+    authorizeIdentity: (identity) => channel.isAuthorizedIdentity(identity),
+  });
   channel.attach({
     receive: (message) => runtime.receive(message),
     approve: (answer) => runtime.approve(answer),
