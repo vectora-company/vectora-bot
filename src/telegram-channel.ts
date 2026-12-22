@@ -7,6 +7,7 @@
 // (Synthetify Labs); a deduplicação por update_id, de
 // telegram-transport.ts. Ver NOTICE para proveniência e avisos.
 import { randomBytes } from "node:crypto";
+import { deleteInboxRow, dueInboxRows, ensureInboxColumns, failInboxRow, resetInboxBackoff, startInboxRetry } from "./inbox.js";
 import { sessionKey, type ChannelAdapter, type ChannelApproval, type ChannelIdentity, type ChannelMessage } from "./channel.js";
 import type { ApprovalRequest } from "./engine-contract.js";
 import type { SessionStore } from "./session-store.js";
@@ -100,11 +101,15 @@ export class TelegramChannel implements ChannelAdapter {
         message_id INTEGER NOT NULL, PRIMARY KEY(delivery_id, chunk_index));
       CREATE TABLE IF NOT EXISTS telegram_inbox (
         update_id INTEGER PRIMARY KEY, event TEXT NOT NULL, created_at INTEGER NOT NULL);`);
+    ensureInboxColumns(options.store.db, "telegram_inbox");
+    resetInboxBackoff(options.store.db, "telegram_inbox");
     this.prune();
   }
 
+  private stopInboxRetry: (() => void) | undefined;
   attach(handlers: TelegramHandlers): void {
     this.handlers = handlers;
+    this.stopInboxRetry ??= startInboxRetry(() => this.dispatchPending());
   }
 
   identityFor(message: TelegramInboundMessage): ChannelIdentity {
@@ -299,31 +304,41 @@ export class TelegramChannel implements ChannelAdapter {
   /** Despacha updates pendentes da inbox; concluir remove a linha,
    * falhar mantém para replay na próxima rodada ou no restart. */
   private dispatchPending(): void {
-    const rows = this.options.store.db.prepare(
-      "SELECT update_id, event FROM telegram_inbox ORDER BY update_id",
-    ).all() as { update_id: number; event: string }[];
-    for (const row of rows) {
-      if (this.dispatching.has(row.update_id)) continue;
-      const event = JSON.parse(row.event) as
-        | { type: "message"; message: TelegramInboundMessage }
+    if (!this.handlers) return;
+    const db = this.options.store.db;
+    for (const row of dueInboxRows(db, "telegram_inbox", "update_id", this.now(), 1000)) {
+      const updateId = Number(row.key);
+      if (this.dispatching.has(updateId)) continue;
+      // Teto de concorrência também no replay da inbox.
+      if (this.inFlight.size >= this.maxConcurrent) break;
+      let event: { type: "message"; message: TelegramInboundMessage }
         | { type: "callback"; callback: TelegramCallback };
-      this.dispatching.add(row.update_id);
+      try {
+        event = JSON.parse(row.event) as typeof event;
+      } catch (error) {
+        if (failInboxRow(db, "telegram_inbox", "update_id", updateId, this.now(), error))
+          this.log(`Telegram: update ${updateId} foi para a dead-letter da inbox`);
+        continue;
+      }
+      this.dispatching.add(updateId);
       const task = event.type === "message"
         ? this.dispatchMessage(event.message)
         : this.dispatchCallback(event.callback);
       void task.then(
-        () => {
-          this.options.store.db.prepare("DELETE FROM telegram_inbox WHERE update_id=?").run(row.update_id);
-        },
+        () => deleteInboxRow(db, "telegram_inbox", "update_id", updateId),
         (error: unknown) => {
-          this.log(`Telegram: update ${row.update_id} segue na inbox para replay (${error instanceof Error ? error.message : "erro"})`);
+          if (failInboxRow(db, "telegram_inbox", "update_id", updateId, this.now(), error))
+            this.log(`Telegram: update ${updateId} foi para a dead-letter da inbox`);
+          else this.log(`Telegram: update ${updateId} segue na inbox para replay (${error instanceof Error ? error.message : "erro"})`);
         },
-      ).finally(() => this.dispatching.delete(row.update_id));
+      ).finally(() => this.dispatching.delete(updateId));
     }
   }
 
   /** Espera os turnos despachados terminarem (encerramento e testes). */
   async drain(): Promise<void> {
+    this.stopInboxRetry?.();
+    this.stopInboxRetry = undefined;
     while (this.inFlight.size) await Promise.allSettled([...this.inFlight]);
   }
 
@@ -349,7 +364,12 @@ export class TelegramChannel implements ChannelAdapter {
       const answer = (text?: string) =>
         this.options.api.answerCallbackQuery(callback.callbackQueryId, text).catch(() => {});
       if (!row) return answer("Solicitação desconhecida ou já resolvida.");
-      if (!this.authorized(callback.userId, callback.chatId) || callback.userId !== row.user_id)
+      // A solicitação pode ter ido para a DM (chat = usuário) mesmo com
+      // allowlist de chats restrita ao grupo: quem autoriza é o token de
+      // uso único + o usuário dono, no chat de destino registrado.
+      const inDestination = callback.chatId === row.chat_id;
+      if (!this.allowedUsers.has(callback.userId) || callback.userId !== row.user_id ||
+          (!inDestination && !this.authorized(callback.userId, callback.chatId)))
         return answer("Você não pode responder a esta solicitação.");
       if (row.used_at !== null) return answer("Solicitação já resolvida.");
       if (row.expires_at <= this.now()) return answer("Solicitação expirada.");

@@ -334,6 +334,19 @@ describe("aprovação sem truncamento e sem grupo qualquer", () => {
     } finally { f.close(); }
   });
 
+  it("callback na DM é autorizado pelo token e usuário mesmo com allowedChats restrito", async () => {
+    const f = fixture({ allowedChats: ["-2002"] });
+    try {
+      await f.channel.requestApproval({ ...identity, thread: "-1001:dm" }, "t1", request, { text: "segredo" });
+      expect(f.api.sent.every((m) => m.chat_id === 42)).toBe(true);
+      const data = f.api.sent.at(-1)!.reply_markup!.inline_keyboard[0]![0]!.callback_data;
+      f.api.updates = [callbackUpdate(10, data)];
+      await f.channel.pollOnce();
+      await f.channel.drain();
+      expect(f.approvals).toHaveLength(1);
+      expect(f.approvals[0]).toMatchObject({ approved: true, turnId: "t1" });
+    } finally { f.close(); }
+  });
   it("resume respeita a allowlist atual", () => {
     const f = fixture({ allowedChats: ["42"] });
     try {

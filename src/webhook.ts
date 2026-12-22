@@ -201,6 +201,16 @@ export async function handleGitHubWebhook(request: Request, secret: string, host
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
   if (!input) return new Response(null, { status: 204 });
+  if (queue && input.headSha === LATEST_HEAD_SHA) {
+    // Resolve o head SHA antes de enfileirar: a chave devolvida é a mesma
+    // do review publicado, e o recibo da menção é encontrável pelo status.
+    let target;
+    try { target = await host.resolveTarget(input); } catch {
+      return Response.json({ error: "github_unavailable" }, { status: 502 });
+    }
+    if (!target) return Response.json({ status: "ignored", reason: "target_unavailable" }, { status: 200 });
+    input = { ...input, headSha: target.headSha };
+  }
   const gate = enqueueGate(input, queue, options);
   if (gate) return gate;
   if (queue) {
@@ -310,8 +320,17 @@ export function startWebhookServer(options: {
           let input;
           try { input = await readReviewInput(request); } catch { /* Invalid request below. */ }
           if (!input) response = Response.json({ error: "invalid_request" }, { status: 400 });
-          else response = enqueueGate(input, options.queue, options) ??
-            Response.json({ status: "queued", key: options.queue.enqueue(input) }, { status: 202 });
+          else {
+            if (input.headSha === LATEST_HEAD_SHA) {
+              const target = await options.host.resolveTarget(input).catch(() => null);
+              if (!target) input = undefined;
+              else input = { ...input, headSha: target.headSha };
+            }
+            response = !input
+              ? Response.json({ status: "ignored", reason: "target_unavailable" }, { status: 200 })
+              : enqueueGate(input, options.queue, options) ??
+                Response.json({ status: "queued", key: options.queue.enqueue(input) }, { status: 202 });
+          }
         }
       } else response = reviewRoute
         ? await handleReview(request, { authenticate: async (req) => bearerMatches(req.headers.get("authorization"), options.reviewToken ?? ""),

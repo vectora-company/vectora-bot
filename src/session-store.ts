@@ -50,11 +50,17 @@ export class SessionStore {
       CREATE TABLE IF NOT EXISTS host_outbox (
         turn_id TEXT PRIMARY KEY, session TEXT NOT NULL, text TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0);`);
     const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-    if (version > 3) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
+    if (version > 4) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
+    if (version < 4) this.transaction(() => {
+      const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
+      if (!columns.some((column) => column.name === "approval_presented_at"))
+        this.db.exec("ALTER TABLE host_turns ADD COLUMN approval_presented_at INTEGER");
+      this.db.exec("PRAGMA user_version=4");
+    });
     if (version < 1) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "message")) this.db.exec("ALTER TABLE host_turns ADD COLUMN message TEXT");
-      this.db.exec("PRAGMA user_version=3");
+      this.db.exec("PRAGMA user_version=4");
     });
     if (version < 3) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
@@ -72,13 +78,13 @@ export class SessionStore {
               .run(String(parts[0]), String(parts[1]), String(parts[2]), row.id);
         } catch { /* sessão desconhecida fica fora dos tetos por escopo */ }
       }
-      this.db.exec("PRAGMA user_version=3");
+      this.db.exec("PRAGMA user_version=4");
     });
     if (version < 2) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "created_at"))
         this.db.exec("ALTER TABLE host_turns ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
-      this.db.exec("PRAGMA user_version=3");
+      this.db.exec("PRAGMA user_version=4");
     });
   }
   close() { this.db.close(); }
@@ -200,6 +206,27 @@ export class SessionStore {
     return this.db.prepare("SELECT turn_id,text FROM host_outbox WHERE session=? AND delivered=0 ORDER BY rowid")
       .all(session) as { turn_id: string; text: string }[];
   }
+  /** Enfileira aviso na outbox (idempotente por id). */
+  enqueueOutbox(session: string, id: string, text: string): void {
+    this.db.prepare("INSERT OR IGNORE INTO host_outbox(turn_id,session,text) VALUES (?,?,?)")
+      .run(id, session, text);
+  }
+  /** Turnos em recuperação de uma sessão. */
+  recoveryTurns(session: string): StoredTurn[] {
+    return (this.db.prepare(
+      "SELECT id,status,checkpoint,response FROM host_turns WHERE session=? AND status='recovery'")
+      .all(session) as TurnRow[]).map(decode);
+  }
+  markApprovalPresented(session: string, id: string): void {
+    this.db.prepare("UPDATE host_turns SET approval_presented_at=? WHERE session=? AND id=?")
+      .run(Date.now(), session, id);
+  }
+  /** Aprovações pendentes cuja solicitação nunca foi entregue ao canal. */
+  unpresentedApprovals(session: string): StoredTurn[] {
+    return (this.db.prepare(`SELECT id,status,checkpoint,response FROM host_turns
+      WHERE session=? AND status='approval' AND approval_presented_at IS NULL`)
+      .all(session) as TurnRow[]).map(decode);
+  }
   delivered(session: string, id: string) {
     this.db.prepare("UPDATE host_outbox SET delivered=1 WHERE session=? AND turn_id=?").run(session, id);
   }
@@ -238,8 +265,10 @@ export class SessionStore {
   save(session: string, lease: string, id: string, status: TurnStatus, checkpoint: Checkpoint | null, response: string | null = null) {
     this.transaction(() => {
       this.assertLease(session, lease);
-      this.db.prepare("UPDATE host_turns SET status=?,checkpoint=?,response=? WHERE id=? AND session=?")
-        .run(status, checkpoint ? JSON.stringify(checkpoint) : null, response, id, session);
+      this.db.prepare(`UPDATE host_turns SET status=?,checkpoint=?,response=?,
+        approval_presented_at=CASE WHEN ?='approval' THEN approval_presented_at ELSE NULL END
+        WHERE id=? AND session=?`)
+        .run(status, checkpoint ? JSON.stringify(checkpoint) : null, response, status, id, session);
       if (status === "completed" && checkpoint) {
         // Trim whole user turns so assistant tool calls never lose their results.
         const messages = [...checkpoint.messages];

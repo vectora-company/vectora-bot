@@ -173,3 +173,51 @@ describe("política de gasto do webhook", () => {
       { maxReviewsPerDay: 1 })).status).toBe(429);
   });
 });
+
+describe("menção e recibo", () => {
+  it("pull_request_review_comment real gera menção com número do PR", () => {
+    const event = {
+      action: "created", installation: { id: 7 }, repository: { full_name: "owner/repo" },
+      pull_request: { number: 9, head: { sha } },
+      comment: { id: 55, body: "@vectora-bot review", author_association: "MEMBER",
+        pull_request_url: "https://api.github.com/repos/owner/repo/pulls/9",
+        user: { login: "alice", type: "User" } },
+    };
+    const input = reviewInputFromGitHubEvent("pull_request_review_comment", event, "d1",
+      { botLogin: "vectora-bot[bot]" });
+    expect(input).toMatchObject({ pullRequest: 9, trigger: "mention" });
+  });
+  it("head SHA resolvido antes de enfileirar torna o recibo encontrável", async () => {
+    const h = host();
+    h.resolveTarget = async (input) => ({ repository: input.repository,
+      pullRequest: input.pullRequest, headSha: sha, title: "PR", diff: "+x" });
+    const db = new DatabaseSync(":memory:");
+    dbs.push(db);
+    const queue = new SqliteReviewQueue(db);
+    h.store = new SqliteReviewStore(db);
+    const body = JSON.stringify({
+      action: "created", installation: { id: 7 }, repository: { full_name: "owner/repo" },
+      issue: { number: 2, pull_request: { url: "https://api.github.com/repos/owner/repo/pulls/2" } },
+      comment: { id: 77, body: "@vectora-bot review", author_association: "OWNER",
+        user: { login: "alice", type: "User" } },
+    });
+    const response = await handleGitHubWebhook(new Request("http://localhost", {
+      method: "POST", body, headers: {
+        "x-hub-signature-256": `sha256=${createHmac("sha256", "hook-secret").update(body).digest("hex")}`,
+        "x-github-event": "issue_comment", "x-github-delivery": "d-mention" },
+    }), "hook-secret", h, queue, { botLogin: "vectora-bot[bot]" });
+    expect(response.status).toBe(202);
+    const { key } = await response.json() as { key: string };
+    const job = queue.claim()!;
+    expect(job.key).toBe(key);
+    expect(job.input.headSha).toBe(sha);
+    // Worker conclui e o status encontra o recibo pela mesma chave.
+    const { startReviewWorker } = await import("./review-queue.js");
+    queue.finish(job.key, job.owner, "pending", -1000);
+    const stop = startReviewWorker(queue, h);
+    try {
+      await vi.waitFor(() => expect(queue.status(key)?.status).toBe("done"));
+      expect(queue.status(key)?.receipt?.url).toContain("/pull/2");
+    } finally { await stop(); }
+  });
+});

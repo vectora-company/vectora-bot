@@ -41,6 +41,8 @@ function providerMessages(messages: ChatRequest["messages"]): ChatRequest["messa
 /** Channel host. The Engine owns the run, policy and model/tool state machines. */
 export class HostRuntime {
   private readonly tools: ToolContract[];
+  /** Mutex por sessão: sweep e pump concorrentes não entregam duplicado. */
+  private readonly pumpChains = new Map<string, Promise<void>>();
   constructor(private readonly engine: HostEngine, private readonly store: SessionStore,
     private readonly channel: ChannelAdapter, private readonly options: HostOptions) {
     if (options.persona && options.persona.length > 4096) throw new Error("Persona excede o limite");
@@ -96,16 +98,34 @@ export class HostRuntime {
   }
 
   /** Deliver persisted responses and process queued messages in arrival order. */
-  private async pump(identity: ChannelIdentity, signal?: AbortSignal) {
+  private pump(identity: ChannelIdentity, signal?: AbortSignal): Promise<void> {
     const session = sessionKey(identity);
+    const previous = this.pumpChains.get(session) ?? Promise.resolve();
+    const run = previous.catch(() => {}).then(() => this.pumpLocked(identity, session, signal));
+    this.pumpChains.set(session, run);
+    void run.catch(() => {}).finally(() => {
+      if (this.pumpChains.get(session) === run) this.pumpChains.delete(session);
+    });
+    return run;
+  }
+
+  private async pumpLocked(identity: ChannelIdentity, session: string, signal?: AbortSignal) {
+    const attempted = new Set<string>();
+    let firstFailure: unknown;
     for (;;) {
+      // Falha num item da outbox não bloqueia os demais nem a fila:
+      // tenta cada item uma vez por pump e segue para os próximos.
       for (const item of this.store.outbox(session)) {
-        await this.channel.send(identity, item.text, item.turn_id);
-        this.store.delivered(session, item.turn_id);
+        if (attempted.has(item.turn_id)) continue;
+        attempted.add(item.turn_id);
+        try {
+          await this.channel.send(identity, item.text, item.turn_id);
+          this.store.delivered(session, item.turn_id);
+        } catch (error) { firstFailure ??= error; }
       }
-      if (signal?.aborted) return;
+      if (signal?.aborted) break;
       const next = this.store.claimQueued(session);
-      if (!next) return;
+      if (!next) break;
       this.assertOperator(next.message);
       if (this.options.channelName && next.message.channel !== this.options.channelName)
         throw new Error("Turno enfileirado pertence a outro canal");
@@ -113,6 +133,7 @@ export class HostRuntime {
         throw new Error("Usuário não está mais na allowlist do canal");
       await this.start(next.message, session, next.lease, next.turn.id, next.history, signal);
     }
+    if (firstFailure) throw firstFailure;
   }
 
   /**
@@ -129,11 +150,62 @@ export class HostRuntime {
       this.options.authorizeIdentity(identity));
     for (const identity of identities) {
       try {
+        await this.recoverExpired(identity);
         await this.expireApprovals(identity);
+        await this.presentApprovals(identity, true);
         await this.pump(identity);
       } catch { failures += 1; }
     }
     return { identities: identities.length, failures };
+  }
+
+  /**
+   * Turno running/executing com lease expirado vira recovery na varredura
+   * (não trava a sessão para sempre): sem efeito incerto, cancela sem
+   * repetir efeitos e avisa; com efeito incerto, avisa e aguarda
+   * reconciliação manual do operador.
+   */
+  private async recoverExpired(identity: ChannelIdentity): Promise<void> {
+    const session = sessionKey(identity);
+    let interrupted;
+    try {
+      interrupted = this.store.recover(identity);
+    } catch { return; /* lease ainda ativo: turno em andamento */ }
+    for (const turn of interrupted) {
+      const uncertain = turn.checkpoint?.loop.pending_results.some(
+        (pending) => !pending.result || pending.result.effect_state === "unknown");
+      if (!uncertain) {
+        try {
+          await this.reconcileAndCancel(identity, turn.id, []);
+          this.store.enqueueOutbox(session, `recovery:${turn.id}`,
+            "Um turno anterior foi interrompido e cancelado sem repetir efeitos. Envie a mensagem novamente se ainda quiser.");
+          continue;
+        } catch { /* cai para o aviso de reconciliação manual */ }
+      }
+      this.store.enqueueOutbox(session, `recovery:${turn.id}`,
+        `Um turno anterior (${turn.id}) foi interrompido com efeitos incertos e aguarda reconciliação manual do operador antes de continuar.`);
+    }
+  }
+
+  /** (Re)apresenta solicitações de aprovação pendentes ao canal. */
+  private async presentApprovals(identity: ChannelIdentity, onlyUnpresented = false): Promise<void> {
+    const session = sessionKey(identity);
+    const turns = onlyUnpresented
+      ? this.store.unpresentedApprovals(session) : this.store.pending(session);
+    for (const turn of turns) {
+      const cp = turn.checkpoint!;
+      let presented = true;
+      for (const request of cp.policy.approval_requests) {
+        if (cp.policy.approval_grants.some((grant) => grant.binding_digest === request.binding_digest)) continue;
+        const call = cp.completion?.tool_calls.find((value) =>
+          typeof value === "object" && value !== null && !Array.isArray(value) && value.id === request.call_id);
+        try {
+          await this.channel.requestApproval(identity, turn.id, request,
+            call && typeof call === "object" && !Array.isArray(call) ? call.arguments : undefined);
+        } catch { presented = false; }
+      }
+      if (presented) this.store.markApprovalPresented(session, turn.id);
+    }
   }
 
   /** Agenda a varredura temporal; devolve a função de parada. */
@@ -147,22 +219,13 @@ export class HostRuntime {
 
   async resume(identity: ChannelIdentity): Promise<void> {
     this.assertOperator(identity);
-    const session = sessionKey(identity);
     await this.expireApprovals(identity);
-    const interrupted = this.store.recover(identity);
+    await this.recoverExpired(identity);
+    const interrupted = this.store.recoveryTurns(sessionKey(identity));
     if (interrupted.length) throw new Error("Há turnos interrompidos para reconciliação manual: " +
       interrupted.map((turn) => turn.id).join(", "));
     await this.pump(identity);
-    for (const turn of this.store.pending(session)) {
-      const cp = turn.checkpoint!;
-      for (const request of cp.policy.approval_requests) {
-        if (cp.policy.approval_grants.some((grant) => grant.binding_digest === request.binding_digest)) continue;
-        const call = cp.completion?.tool_calls.find((value) =>
-          typeof value === "object" && value !== null && !Array.isArray(value) && value.id === request.call_id);
-        await this.channel.requestApproval(identity, turn.id, request,
-          call && typeof call === "object" && !Array.isArray(call) ? call.arguments : undefined);
-      }
-    }
+    await this.presentApprovals(identity);
   }
 
   /** Cancel an interrupted turn only after the operator has confirmed every uncertain effect. */
@@ -213,7 +276,7 @@ export class HostRuntime {
           approved_by: answer.user, issued_at_ms: now, expires_at_ms: now + 300_000 }, operation(), now);
       cp.run = this.engine.transitionRun(cp.run, "running");
       await this.authorizeAndContinue(answer, session, lease, turn.id, cp, signal);
-    }, true);
+    });
     await this.pump(answer, signal);
   }
 
@@ -232,13 +295,20 @@ export class HostRuntime {
       }
       cp.run = this.engine.transitionRun(cp.run, "waiting_approval");
       this.store.save(session, lease, id, "approval", cp);
+      // Falha ao enviar a solicitação não joga o turno em recovery: ele
+      // fica em approval sem marca de apresentação e a varredura/resume
+      // reapresenta até entregar.
+      let presented = true;
       for (const decision of result.evaluation.decisions) {
-        if (decision.decision === "require_approval")
+        if (decision.decision !== "require_approval") continue;
+        try {
           await this.channel.requestApproval(identity, id, decision.request,
             (cp.completion.tool_calls.find((call) =>
               typeof call === "object" && call !== null && !Array.isArray(call) && call.id === decision.request.call_id) as
               { arguments?: unknown } | undefined)?.arguments);
+        } catch { presented = false; }
       }
+      if (presented) this.store.markApprovalPresented(session, id);
       return;
     }
     const dispatch = result.evaluation.dispatch;
@@ -348,14 +418,14 @@ export class HostRuntime {
     await this.authorizeAndContinue(identity, session, lease, id, cp, signal);
   }
 
-  private async withLease(session: string, lease: string, id: string, fn: () => Promise<void>, approval = false) {
+  private async withLease(session: string, lease: string, id: string, fn: () => Promise<void>) {
     const heartbeat = setInterval(() => { try { this.store.renew(session, lease); } catch { /* fenced on next write */ } }, LEASE_MS / 3);
     heartbeat.unref();
     try { await fn(); }
     catch (error) {
       const turn = this.store.getTurn(session, id);
       // Invalid approval must leave the valid request available to its owner.
-      if (turn && (turn.status === "running" || turn.status === "executing" || (!approval && turn.status === "approval"))) {
+      if (turn && (turn.status === "running" || turn.status === "executing")) {
         try {
           if (turn.checkpoint && ["awaiting_tool_results", "cancelling", "recovery_required"].includes(turn.checkpoint.loop.phase)) {
             turn.checkpoint.loop = this.engine.recoverModelToolLoop(turn.checkpoint.loop).state;

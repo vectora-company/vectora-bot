@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createEngineReviewer } from "./engine-review.js";
+import { buildReviewContext, createEngineReviewer, MAX_REVIEW_CONTEXT_CHARACTERS } from "./engine-review.js";
+import { TerminalReviewError } from "./review.js";
 
 const state = { delta: "Finding", finish: true, stops: 0 };
 const fakeEngine = {
@@ -50,5 +51,21 @@ describe("Engine review adapter", () => {
     controller.abort();
     await expect(result).rejects.toThrow("aborted");
     expect(state.stops).toBe(1);
+  });
+});
+
+describe("orçamento de contexto do review", () => {
+  it("trunca com marcador explícito dentro do orçamento total", () => {
+    const context = buildReviewContext({
+      ...target, body: "b".repeat(50_000), diff: "d".repeat(300_000),
+      files: [{ path: "a.ts", status: "modified", additions: 1, deletions: 0,
+        patch: "p".repeat(100_000), content: "c".repeat(100_000) }],
+    });
+    expect(JSON.stringify(context).length).toBeLessThanOrEqual(MAX_REVIEW_CONTEXT_CHARACTERS);
+    expect(JSON.stringify(context)).toContain("truncado pelo orçamento");
+  });
+  it("diff grande demais é erro terminal", () => {
+    expect(() => buildReviewContext({ ...target, diff: "d".repeat(600_001) }))
+      .toThrow(TerminalReviewError);
   });
 });

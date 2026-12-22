@@ -154,6 +154,27 @@ describe("GitHub installation adapter", () => {
     expect(calls.filter((call) => call.init?.method === "POST")).toHaveLength(1);
   });
 
+  it("marcador de reconciliação nunca é truncado", async () => {
+    const key = reviewKey(input);
+    let body = "";
+    const github = new GitHubReviews(async () => ({
+      botUserId: 7,
+      request: async (path, init) => {
+        if (path.includes("/reviews?")) return Response.json([]);
+        if (init?.method === "POST") {
+          body = JSON.parse(String(init.body)).body;
+          return Response.json({ html_url: "https://github.com/owner/repo/pull/42#review-1" });
+        }
+        if (init?.headers && new Headers(init.headers).get("accept")?.includes("diff"))
+          return new Response("+diff");
+        return Response.json({ number: 42, title: "PR", state: "open", head: { sha: input.headSha } });
+      },
+    }));
+    await github.publish(input, { summary: "x".repeat(60_000),
+      findings: [{ path: "a.ts", line: 1, severity: "low", title: "t", body: "y".repeat(7_900) }] }, key);
+    expect(body.length).toBeLessThanOrEqual(65_000);
+    expect(body.endsWith(`<!-- vectora-bot:${key} -->`)).toBe(true);
+  });
   it("não revisa PR fechado/merged", async () => {
     const github = new GitHubReviews(async () => ({
       botUserId: 7,

@@ -117,6 +117,55 @@ describe("sessões locais", () => {
       expect(() => turnBudgetFromEnv({ VECTORA_BOT_TURNS_PER_DAY_PER_CHANNEL: "x" })).toThrow();
     } finally { f.close(); }
   });
+  it("pump isola falha da outbox e mutex evita entrega duplicada", async () => {
+    const f = fixture();
+    try {
+      const claim = f.store.claimMessage({ ...who, id: "m1", text: "olá" });
+      f.store.enqueueOutbox(claim.session, "bad", "falha");
+      f.store.enqueueOutbox(claim.session, "good", "entrega");
+      f.store.release(claim.session, claim.lease!);
+      f.store.db.prepare("UPDATE host_turns SET status='cancelled' WHERE id=?").run(claim.turn.id);
+      const sent: string[] = [];
+      const engine = { toolContractVersion: () => 1 } as unknown as HostEngine;
+      const channel: ChannelAdapter = {
+        async send(_who, text) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          if (text === "falha") throw new Error("canal caiu");
+          sent.push(text);
+        },
+        async requestApproval() {},
+      };
+      const runtime = new HostRuntime(engine, f.store, channel,
+        { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      const results = await Promise.allSettled([runtime.sweep(), runtime.sweep()]);
+      expect(sent).toEqual(["entrega"]);
+      expect(results.some((r) => r.status === "fulfilled")).toBe(true);
+      expect(f.store.outbox(claim.session).map((item) => item.turn_id)).toEqual(["bad"]);
+    } finally { f.close(); }
+  });
+  it("sweep recupera turno expirado sem efeito incerto, avisa e destrava a sessão", async () => {
+    const f = fixture();
+    try {
+      const claim = f.store.claimMessage({ ...who, id: "m1", text: "olá" });
+      // Lease expirado com turno running (processo morreu no meio).
+      f.store.db.prepare("UPDATE host_sessions SET expires=0 WHERE id=?").run(claim.session);
+      const sent: string[] = [];
+      const engine = { toolContractVersion: () => 1 } as unknown as HostEngine;
+      const channel: ChannelAdapter = {
+        async send(_who, text) { sent.push(text); },
+        async requestApproval() {},
+      };
+      const runtime = new HostRuntime(engine, f.store, channel,
+        { operator: "op", baseUrl: "http://localhost/v1", model: "test" });
+      expect(await runtime.sweep()).toEqual({ identities: 1, failures: 0 });
+      expect(f.store.getTurn(claim.session, claim.turn.id)?.status).toBe("cancelled");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatch(/interrompido e cancelado/);
+      // Sessão destravada: próxima mensagem é reivindicável.
+      const next = f.store.claimMessage({ ...who, id: "m2", text: "de novo" });
+      expect(next.lease).toBeTruthy();
+    } finally { f.close(); }
+  });
   it("recusa efeitos com lease liberado", () => {
     const f = fixture();
     try {
@@ -322,6 +371,46 @@ describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("runtime com binding nat
       const history = f.store.claimMessage({ ...who, id: "3", text: "novo" });
       expect(history.history).toHaveLength(4);
       f.store.release(history.session, history.lease!);
+    } finally { f.close(); }
+  });
+});
+
+describe.runIf(process.env.VECTORA_TEST_ENGINE === "1")("apresentação de aprovação", () => {
+  it("falha ao enviar solicitação não joga em recovery e a varredura reapresenta", async () => {
+    const f = fixture();
+    const { binding } = await loadHostEngine();
+    let index = 0;
+    const responses: ChatEvent[][] = [
+      [{ contract_version: 1, type: "tool_call_delta",
+        call: { index: 0, id: "call-1", name: "note_save", arguments_fragment: '{"text":"lembrete"}' } },
+       { contract_version: 1, type: "completed", finish_reason: "tool_calls" }],
+      [{ contract_version: 1, type: "text_delta", text: "Salvo" },
+       { contract_version: 1, type: "completed", finish_reason: "stop" }],
+    ];
+    const engine: HostEngine = { ...binding, async *chatStream() { yield* responses[index++]!; } };
+    const sent: string[] = [];
+    const approvals: { turnId: string; digest: string }[] = [];
+    let failPresentation = true;
+    const channel: ChannelAdapter = {
+      async send(_who, text) { sent.push(text); },
+      async requestApproval(_who, turnId, request) {
+        if (failPresentation) throw new Error("canal indisponível");
+        approvals.push({ turnId, digest: request.binding_digest });
+      },
+    };
+    try {
+      const runtime = new HostRuntime(engine, f.store, channel,
+        { operator: "op", approvalUsers: ["alice"], baseUrl: "http://localhost/v1", model: "test" });
+      await runtime.receive({ ...who, id: "m1", text: "salve" });
+      const session = JSON.stringify(["op", "memory", "alice", "one"]);
+      expect(f.store.pending(session)).toHaveLength(1);
+      expect(f.store.recoveryTurns(session)).toHaveLength(0);
+      failPresentation = false;
+      await runtime.sweep();
+      expect(approvals).toHaveLength(1);
+      await runtime.approve({ ...who, turnId: approvals[0]!.turnId,
+        bindingDigest: approvals[0]!.digest, approved: true });
+      expect(sent).toEqual(["Salvo"]);
     } finally { f.close(); }
   });
 });

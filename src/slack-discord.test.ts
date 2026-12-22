@@ -135,3 +135,39 @@ describe("Discord Gateway channel", () => {
     await running;
   });
 });
+
+describe("Slack durabilidade", () => {
+  it("ack só depois de persistir e chunk de aprovação até 3000", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      calls.push({ url: String(url), body });
+      return Response.json({ ok: true, ts: "1.2", channel: { id: "D1" } });
+    });
+    const s = store();
+    const channel = new SlackChannel({
+      store: s, operator: "local", appToken: "xapp-test", botToken: "xoxb-test",
+      allowedUsers: ["U1"], fetch: fetchMock as unknown as typeof fetch,
+    });
+    channel.attach({ receive: async () => {}, approve: async () => {} });
+    const sent: string[] = [];
+    const socket: SlackSocket = { send: (data) => sent.push(data), close: vi.fn(), addEventListener: vi.fn() };
+    const frame = JSON.stringify({
+      envelope_id: "env-x", type: "events_api",
+      payload: { event_id: "EvX", event: { type: "message", user: "U1", channel: "D1",
+        channel_type: "im", ts: "1.1", text: "olá" } },
+    });
+    s.db.exec("DROP TABLE slack_seen");
+    expect(() => channel.handleFrame(socket, frame)).toThrow();
+    expect(sent).toEqual([]); // sem ack: Slack reentrega
+    const identity = { channel: "slack", operator: "local", user: "U1", thread: "D1:1.1" };
+    await channel.requestApproval(identity, "turn-1",
+      { tool_name: "note.save", binding_digest: "digest" } as never, { text: "x".repeat(9_000) });
+    for (const call of calls.filter((c) => c.url.endsWith("chat.postMessage"))) {
+      expect(String(call.body.text).length).toBeLessThanOrEqual(3000);
+      const blocks = call.body.blocks as Array<{ text?: { text?: string } }> | undefined;
+      if (blocks?.[0]?.text?.text) expect(blocks[0].text.text.length).toBeLessThanOrEqual(3000);
+    }
+    await channel.drain();
+  });
+});

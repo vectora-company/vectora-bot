@@ -1,7 +1,72 @@
 import type { EngineBinding } from "./engine-loader.js";
-import { normalizeReviewResult, type ReviewResult, type ReviewTarget } from "./review.js";
+import { normalizeReviewResult, TerminalReviewError, type ReviewResult, type ReviewTarget } from "./review.js";
 
 const MAX_REVIEW_CHARACTERS = 120_000;
+/** Orçamento total do contexto enviado ao modelo (caracteres do JSON). */
+export const MAX_REVIEW_CONTEXT_CHARACTERS = 240_000;
+/** Diff acima disso é erro terminal: revisar truncado seria enganoso. */
+export const MAX_REVIEW_DIFF_CHARACTERS = 600_000;
+
+const TRUNCATED = "\n[truncado pelo orçamento de contexto do Vectora Bot]";
+
+function truncate(value: string, budget: number): string {
+  if (value.length <= budget) return value;
+  if (budget <= TRUNCATED.length) return TRUNCATED.slice(0, Math.max(0, budget));
+  return value.slice(0, budget - TRUNCATED.length) + TRUNCATED;
+}
+
+/**
+ * Monta o contexto do review dentro do orçamento total, truncando com
+ * marcador explícito (corpo, conteúdo/patch de arquivos e diff, nessa
+ * ordem de sacrifício). Diff grande demais é terminal sem retry.
+ */
+export function buildReviewContext(target: ReviewTarget): Record<string, unknown> {
+  if (target.diff.length > MAX_REVIEW_DIFF_CHARACTERS)
+    throw new TerminalReviewError(
+      `Diff com ${target.diff.length} caracteres excede o limite de review`);
+  const context: Record<string, unknown> = {
+    repository: target.repository,
+    pullRequest: target.pullRequest,
+    headSha: target.headSha,
+    title: target.title,
+    body: target.body ? truncate(target.body, 20_000) : target.body,
+    baseRef: target.baseRef,
+    headRef: target.headRef,
+    author: target.author,
+    trigger: target.trigger,
+    language: target.language,
+    operatorRules: target.rules,
+    checks: target.checks,
+    relatedTests: target.relatedTests,
+    files: (target.files ?? []).map((file) => ({ ...file })),
+    diff: target.diff,
+  };
+  const size = () => JSON.stringify(context).length;
+  if (size() <= MAX_REVIEW_CONTEXT_CHARACTERS) return context;
+  const files = context.files as { patch?: string; content?: string }[];
+  // 1) conteúdo integral dos arquivos é o primeiro sacrifício.
+  for (const file of files) delete file.content;
+  if (size() <= MAX_REVIEW_CONTEXT_CHARACTERS) return context;
+  // 2) patches truncados proporcionalmente ao excesso.
+  const patchTotal = files.reduce((sum, file) => sum + (file.patch?.length ?? 0), 0);
+  if (patchTotal > 0) {
+    const keep = Math.max(0, patchTotal - (size() - MAX_REVIEW_CONTEXT_CHARACTERS));
+    for (const file of files)
+      if (file.patch) file.patch = truncate(file.patch, Math.floor(file.patch.length * keep / patchTotal));
+  }
+  if (size() <= MAX_REVIEW_CONTEXT_CHARACTERS) return context;
+  // 3) diff truncado com marcador explícito até caber.
+  const excess = size() - MAX_REVIEW_CONTEXT_CHARACTERS;
+  context.diff = truncate(target.diff, Math.max(0, target.diff.length - excess));
+  if (size() > MAX_REVIEW_CONTEXT_CHARACTERS) {
+    // Metadados sozinhos estouraram: corta corpo e arquivos por completo.
+    context.body = context.body ? truncate(String(context.body), 2_000) : context.body;
+    context.files = [];
+    context.diff = truncate(String(context.diff),
+      Math.max(0, MAX_REVIEW_CONTEXT_CHARACTERS - (size() - String(context.diff).length)));
+  }
+  return context;
+}
 
 const REVIEW_INSTRUCTIONS = [
   "Review the pull request for actionable defects.",
@@ -65,23 +130,7 @@ export function createEngineReviewer(
           { role: "system", content: REVIEW_INSTRUCTIONS },
           {
             role: "user",
-            content: JSON.stringify({
-              repository: target.repository,
-              pullRequest: target.pullRequest,
-              headSha: target.headSha,
-              title: target.title,
-              body: target.body,
-              baseRef: target.baseRef,
-              headRef: target.headRef,
-              author: target.author,
-              trigger: target.trigger,
-              language: target.language,
-              operatorRules: target.rules,
-              checks: target.checks,
-              relatedTests: target.relatedTests,
-              files: target.files,
-              diff: target.diff,
-            }),
+            content: JSON.stringify(buildReviewContext(target)),
           },
         ],
       },
