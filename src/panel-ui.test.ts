@@ -24,7 +24,7 @@ describe("panel interface", () => {
       const html = renderPanel(locale);
       expect(html).toContain(`<html lang="${locale}">`);
       expect(html).toContain(title);
-      expect(html).not.toMatch(/\\\\u00[0-9a-f]{2}/i);
+      expect(html).not.toContain(String.fromCharCode(92) + "u00");
       const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
       expect(() => new Script(script!)).not.toThrow();
     }
