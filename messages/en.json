@@ -141,5 +141,17 @@
   "discard_question": "Discard changes in this section?",
   "conflict_question": "Keep your value? Cancel keeps the remote value.",
   "configured_credential": "Credential configured · validity unverified",
-  "expired_credential": "Credential expired"
+  "expired_credential": "Credential expired",
+  "chat_model": "Chat model",
+  "protocol": "Protocol",
+  "provider_family": "Provider",
+  "profile": "Profile",
+  "add_profile": "Add profile",
+  "remove_profile": "Remove profile",
+  "profile_help": "Configure the profiles available to the Engine.",
+  "fallback_lines": "Fallback order, one name per line",
+  "media_help": "Leave blank to use the default configuration.",
+  "provider_profiles_title": "Provider profiles",
+  "embeddings_title": "Embeddings",
+  "transcription_title": "Transcription"
 }

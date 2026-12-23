@@ -8,6 +8,7 @@ export const PANEL_STYLES = String.raw`
  --muted:#262626;--input:#2a2a2a;--primary:#d4d4d4;--primary-foreground:#1a1a1a;
  --accent:#2a2a2a;--accent-foreground:#d4d4d4;--ring:#d4d4d4;
  --success:#3fb950;--warning:#d29922;--info:#58a6ff;--destructive:#f97583;
+ --scrollbar-thumb:color-mix(in srgb,var(--foreground) 65%,var(--background));
  --shadow-menu:0 8px 24px #0004;--shadow-dialog:0 16px 50px #0008;--backdrop:#0008;
  --radius:8px;--space-card:16px;--space-stack:24px;
  --font-ui:Inter,ui-sans-serif,system-ui,sans-serif;
@@ -24,8 +25,11 @@ button{cursor:pointer}
 aside{padding:12px 10px;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:12px;min-height:0;overflow:visible;background:var(--sidebar)}
 .brand{display:flex;align-items:center;gap:9px;padding:2px 8px 8px;font-weight:600;font-size:15px}
 .brand img{width:29px;height:29px;object-fit:contain}
-.search{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 10px;color:var(--muted-foreground);background:var(--background);border:1px solid var(--border);border-radius:6px;text-align:left;font-size:12px}
-.search kbd{margin-left:auto;font:11px system-ui;color:var(--muted-foreground)}
+.search{display:flex;align-items:center;gap:6px;width:100%;min-height:32px;padding:0 8px;color:var(--muted-foreground);background:var(--background);border:1px solid var(--border);border-radius:6px;text-align:left;font-size:12px}
+.search button{display:inline-flex;align-items:center;padding:0;border:0;background:transparent;color:inherit}
+.search input{border:0;background:transparent;min-height:30px;padding:0;font-size:12px;outline:none}
+.search:focus-within{border-color:var(--ring)}
+.search kbd{margin-left:auto;white-space:nowrap;font:10px system-ui;color:var(--muted-foreground)}
 aside nav{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);padding:8px 2px 8px 0;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
 aside nav button{flex-shrink:0}
 .group{font-size:10px;color:var(--muted-foreground);padding:12px 10px 4px;font-weight:500;text-transform:uppercase;letter-spacing:.04em}
@@ -76,7 +80,9 @@ textarea{padding:8px}
 textarea{resize:vertical}
 input[type=checkbox]{width:16px;height:16px;accent-color:var(--primary)}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.action{background:var(--primary);color:var(--primary-foreground);border:1px solid transparent;border-radius:var(--radius);min-height:32px;padding:4px 12px;font-size:14px;font-weight:500}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+select{appearance:none;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,var(--muted-foreground) 50%),linear-gradient(135deg,var(--muted-foreground) 50%,transparent 50%);background-position:calc(100% - 13px) 50%,calc(100% - 9px) 50%;background-size:4px 4px;background-repeat:no-repeat}
+.action{background:var(--primary);color:var(--primary-foreground);border:1px solid transparent;border-radius:6px;min-height:32px;padding:4px 12px;font-size:14px;font-weight:500}
 .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-bottom:16px}
 .metric{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:15px}
 .metric span{display:block;color:var(--muted-foreground);font-size:12px}.metric strong{display:block;font-size:24px;font-weight:600;margin-top:6px}
@@ -94,17 +100,19 @@ dialog::backdrop{background:var(--backdrop)}
 html,body{height:100%;overflow:hidden}
 aside>.brand,aside>.search,.sidefoot{flex-shrink:0}
 main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter:stable}
-*{scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+*{scrollbar-width:thin;scrollbar-color:var(--scrollbar-thumb) transparent}
 *::-webkit-scrollbar{width:6px;height:6px}
-*::-webkit-scrollbar-thumb{background:var(--border);border-radius:var(--radius)}
+*::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb);border-radius:var(--radius)}
+*::-webkit-scrollbar-thumb:hover{background:var(--foreground)}
 .save-bar:not([hidden]){display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);padding:10px;position:fixed;bottom:12px;right:16px;z-index:6;border-radius:10px}
 .save-bar button,.mobile-top button{min-height:44px;min-width:44px}
 #pendingLabel{flex:1}
 @media(min-width:769px) and (max-width:1023px){
  .shell{grid-template-columns:70px minmax(0,1fr)}
  aside{padding:12px 8px}.brand{font-size:0}.brand img{width:30px}
- aside .group,aside .search kbd,aside .sidefoot small,aside .chevron{display:none}
+ aside .group,aside .search kbd,aside .search input,aside .sidefoot small,aside .chevron{display:none}
  aside nav button,aside .search{font-size:0;justify-content:center;min-height:44px}
+ aside .search button{min-width:44px;min-height:44px;justify-content:center}
  aside nav button svg,aside .search svg{width:20px;height:20px}
  .sidefoot{padding:4px}.instance-menu{left:0}aside nav .nav-icon{font-size:20px}
 }
@@ -143,12 +151,24 @@ main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter
 #repoOverrides .settings-section{gap:12px}
 .settings-section .button{align-self:flex-start}
 .settings-section h2,.card h2{font-size:14px;font-weight:500}
-.settings-field{display:grid;gap:4px;font-size:12px;color:var(--foreground)}
+.settings-field{display:grid;gap:4px;font-size:12px;font-weight:500;color:var(--foreground)}
+.section-heading{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}
+.section-heading>div{min-width:0}
+.section-heading h3{font-size:14px;font-weight:500;margin:0}
+.profile-card{background:var(--card)}
+.settings-stack{min-width:0}
+.settings-section input,.settings-section textarea,.settings-section select{max-width:100%}
 .settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .health-row{flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)}
 .health-meta{flex-basis:100%;color:var(--muted-foreground);font-size:12px}
 .health-meta:empty{display:none}
-.integration-card summary{cursor:pointer;list-style:none}
+#integrationList{display:flex;flex-direction:column;gap:8px}
+.integration-card{margin:0;background:var(--card);padding:12px}
+.integration-identity{display:flex;align-items:center;gap:8px;min-width:0}
+.integration-identity strong{font-size:14px;font-weight:500}
+.provider-mark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;color:var(--muted-foreground);font-size:12px}
+.provider-mark svg{width:16px;height:16px}
+.integration-card summary{cursor:pointer;list-style:none;flex-wrap:wrap}
 .integration-card summary::-webkit-details-marker{display:none}
 .integration-card summary:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .integration-card[open] summary{margin-bottom:12px}
@@ -173,6 +193,7 @@ aside svg,.mobile-top svg,.bottom-nav svg,.menu-item svg{width:16px;height:16px;
 .settings-status[data-tone="warning"]{color:var(--warning);border-color:color-mix(in srgb,var(--warning) 30%,transparent);background:color-mix(in srgb,var(--warning) 10%,transparent)}
 .settings-status[data-tone="info"]{color:var(--info);border-color:color-mix(in srgb,var(--info) 30%,transparent);background:color-mix(in srgb,var(--info) 10%,transparent)}
 .settings-status[data-tone="danger"]{color:var(--destructive);border-color:color-mix(in srgb,var(--destructive) 30%,transparent);background:color-mix(in srgb,var(--destructive) 10%,transparent)}
+.action:hover:not(:disabled){opacity:.9}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:32px;padding:4px 12px;border:1px solid transparent;border-radius:var(--radius);font-size:14px;font-weight:500}
 .button[data-variant="outline"]{background:var(--background);border-color:var(--input);color:var(--foreground)}
 .button[data-variant="ghost"]{background:transparent;color:var(--foreground)}

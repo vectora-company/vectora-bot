@@ -12,7 +12,7 @@ const pageUnit={persona:"persona",provider:"models",providersPage:"models",chann
 const pages=Object.fromEntries(viewDefinitions.map(view=>
  [view.id,[labels[view.title],labels[view.description]]]));
 pages.morePage=[labels.more,labels.general_desc];
-const drafts={}, invalid={}, busy=new Set();
+const drafts={}, busy=new Set();
 const clone=x=>structuredClone(x);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const lines=s=>s.split("\n").map(x=>x.trim()).filter(Boolean);
@@ -37,7 +37,7 @@ function draft(unit){
  if(!drafts[unit])drafts[unit]={base:clone(snapshot),value:clone(snapshot),revision:revisions[unit]};
  return drafts[unit];
 }
-function pending(unit){const d=drafts[unit];return !!d&&(!!Object.keys(invalid[unit]||{}).length||unitChanges(unit,d.base,d.value).length>0)}
+function pending(unit){const d=drafts[unit];return !!d&&unitChanges(unit,d.base,d.value).length>0}
 function notice(text){$("message").textContent=text}
 function adoptIdentity(next,nextCsrf){
  if(nextCsrf)csrf=nextCsrf;
@@ -45,7 +45,6 @@ function adoptIdentity(next,nextCsrf){
  const had=Object.keys(drafts).some(pending);
  identity=next;
  if(had||snapshot){Object.keys(drafts).forEach(k=>delete drafts[k]);
-  Object.keys(invalid).forEach(k=>delete invalid[k]);
   document.querySelectorAll('input[type="password"]').forEach(el=>el.value="");
   if(snapshot)fillPage();updateBar()}
 }
@@ -115,6 +114,18 @@ function searchPages(){
 let searchReturn=null;
 function openSearch(){searchReturn=document.activeElement;$("searchInput").value="";searchPages();dialog.showModal();$("searchInput").focus()}
 dialog.addEventListener("close",()=>{if(searchReturn?.focus)searchReturn.focus()});
+function filterSidebar(){
+ const query=$("sidebarSearch").value.trim().toLocaleLowerCase();
+ const nav=document.querySelector("aside nav");
+ let group=null, visible=0;
+ for(const el of nav.children){
+  if(el.classList.contains("group")){if(group)group.hidden=visible===0;group=el;visible=0;continue}
+  el.hidden=!!query&&!el.textContent.toLocaleLowerCase().includes(query);
+  if(!el.hidden)visible++;
+ }
+ if(group)group.hidden=visible===0;
+}
+$("sidebarSearch").addEventListener("input",filterSidebar);
 $("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&innerWidth>768){
  e.preventDefault();if(!dialog.open)openSearch();
@@ -134,8 +145,8 @@ function renderMore(){
 const bindings={
  persona:[["personaName","persona","name"],["personaInstructions","persona","instructions"]],
  provider:[["providerBaseUrl","provider","baseUrl"],["providerModel","provider","model"],
- ["embeddings","embeddings"],["transcription","transcription"]],
- providersPage:[["providerProfiles","provider","profiles"],["providerFallback","provider","fallback"]],
+ ...["embeddings","transcription"].flatMap(k=>[[k+"Url",k,"baseUrl"],[k+"Model",k,"model"],[k+"Protocol",k,"protocol"]])],
+ providersPage:[["providerFallback","provider","fallback"]],
  repositoriesPage:[["repositoriesMode","repositories","mode"],["repositories","repositories","names"]],
  policy:[["language","language"],["rules","rules"],["tokensPerDay","budgets","tokensPerDay"],
  ["tokensPerDayPerUser","budgets","tokensPerDayPerUser" ]]
@@ -145,7 +156,6 @@ function setPath(o,keys,v){
  const parent=keys.slice(0,-1).reduce((x,k)=>x[k],o),key=keys.at(-1);
  if(v===undefined)delete parent[key];else parent[key]=v;
 }
-const jsonFields=new Set(["embeddings","transcription","providerProfiles"]);
 const listFields=new Set(["providerFallback","repositories","approvalUsers"]);
 const numberFields=new Set(["tokensPerDay","tokensPerDayPerUser"]);
 function fillPage(){
@@ -153,9 +163,7 @@ function fillPage(){
  if(!data)return;
  for(const [id,...path] of bindings[page]||[]){
   const value=getPath(data,path);
-  $(id).setCustomValidity(invalid[unit]?.[id]!==undefined?"JSON":"");
-  $(id).value=invalid[unit]?.[id]??(jsonFields.has(id)?JSON.stringify(value??(id==="providerProfiles"?[]:{}),null,2):
-   listFields.has(id)?(value||[]).join("\n"):(value??""));
+  $(id).value=listFields.has(id)?(value||[]).join("\n"):(value??"");
  }
  if(page==="channelsPage"){
   const box=$("channels");box.replaceChildren();
@@ -170,9 +178,49 @@ function fillPage(){
    }
   }
  }
+ if(page==="providersPage")renderProfiles(data.provider.profiles);
  if(page==="repositoriesPage")renderOverrides(data);
  if(page==="generalPage"){$("themeSelect").value=theme;$("locale").value=document.documentElement.lang}
 }
+function renderProfiles(profiles){
+ const list=$("profileList");list.replaceChildren();
+ profiles.forEach((profile,index)=>{
+  const card=document.createElement("div");card.className="settings-section profile-card";
+  card.dataset.profileIndex=String(index);
+  const heading=document.createElement("div");heading.className="section-heading";
+  const title=document.createElement("h3");title.textContent=profile.name||labels.profile;
+  const remove=document.createElement("button");remove.type="button";remove.className="button";
+  remove.dataset.variant="outline";remove.textContent=labels.remove_profile;
+  remove.onclick=()=>{capture();const d=draft("models");d.value.provider.profiles.splice(index,1);
+   renderProfiles(d.value.provider.profiles);updateBar()};
+  heading.append(title,remove);card.append(heading);
+  for(const [key,label,options] of [
+   ["name",labels.name],["protocol",labels.protocol,["open_ai_compatible","native"]],
+   ["provider",labels.provider_family,["","anthropic","google","cohere","ollama","openai_responses"]],
+   ["baseUrl",labels.provider_url],["model",labels.model]
+  ]){
+   const field=document.createElement("label");field.textContent=label;
+   const input=document.createElement(options?"select":"input");
+   input.dataset.profileField=key;
+   if(options)for(const value of options){const option=document.createElement("option");option.value=value;option.textContent=value||"—";input.append(option)}
+   else{input.type=key==="baseUrl"?"url":"text";input.required=key==="name"||key==="model";
+    if(key==="name")input.pattern="[A-Za-z0-9](?:[A-Za-z0-9_]|-){0,63}"}
+   if(key==="provider"){
+    const protocol=card.querySelector('[data-profile-field="protocol"]');
+    input.required=protocol?.value==="native";
+    protocol?.addEventListener("change",()=>{input.required=protocol.value==="native"});
+   }
+   input.value=profile[key]||"";field.append(input);card.append(field);
+  }
+  list.append(card);
+ });
+}
+$("addProfile").onclick=()=>{
+ capture();const d=draft("models");if(d.value.provider.profiles.length>=8)return;
+ d.value.provider.profiles.push({name:"",protocol:"open_ai_compatible",model:""});
+ renderProfiles(d.value.provider.profiles);updateBar();
+ $("profileList").lastElementChild?.querySelector("input")?.focus();
+};
 let overrides={};
 function renderOverrides(data){
  const box=$("repoOverrides");box.replaceChildren();overrides=clone(data.repositoryOverrides);
@@ -194,11 +242,15 @@ function capture(){
  const d=draft(unit);
  for(const [id,...path] of bindings[page]||[]){
   const raw=$(id).value;
-  try{
-   const v=jsonFields.has(id)?JSON.parse(raw):listFields.has(id)?lines(raw):
-    numberFields.has(id)?(raw?Number(raw):undefined):(raw||undefined);
-   setPath(d.value,path,v);$(id).setCustomValidity("");if(invalid[unit])delete invalid[unit][id];
-  }catch{invalid[unit]??={};invalid[unit][id]=raw;$(id).setCustomValidity("JSON")}
+  const v=listFields.has(id)?lines(raw):numberFields.has(id)?(raw?Number(raw):undefined):(raw||undefined);
+  setPath(d.value,path,v);
+ }
+ if(page==="providersPage"){
+  d.value.provider.profiles=[...document.querySelectorAll("[data-profile-index]")].map(card=>{
+   const result={};
+   card.querySelectorAll("[data-profile-field]").forEach(el=>{if(el.value)result[el.dataset.profileField]=el.value});
+   return result;
+  });
  }
  if(page==="channelsPage"){
   document.querySelectorAll("[data-channel]").forEach(el=>d.value.channels[el.dataset.channel].enabled=el.checked);
@@ -244,7 +296,7 @@ $("save").onclick=async()=>{
 };
 $("discard").onclick=()=>{
  const unit=pageUnit[page];if(!unit||busy.has(unit)||!confirm(labels.discard_question))return;
- delete drafts[unit];delete invalid[unit];fillPage();updateBar();
+ delete drafts[unit];fillPage();updateBar();
 };
 const media=matchMedia("(prefers-color-scheme: light)");
 let theme="system";try{theme=localStorage.getItem("vectora-panel-theme")||"system"}catch{}
@@ -277,7 +329,7 @@ async function changeLocale(locale,persist=true){
   });
   labels=next;document.documentElement.lang=locale;$("locale").value=locale;
   if(persist)try{localStorage.setItem("vectora-panel-locale",locale)}catch{}
-  renderMore();navigate(page);
+  renderMore();filterSidebar();navigate(page);
  }catch(e){notice(e.message)}
 }
 $("locale").onchange=()=>changeLocale($("locale").value);
@@ -377,7 +429,11 @@ function renderIntegrations(){
   if(q&&!(item.name+" "+item.id).toLocaleLowerCase().includes(q))continue;
   const card=document.createElement("details");card.className="card integration-card";
   const title=document.createElement("summary");title.className="settings-row";
-  const name=document.createElement("strong");name.textContent=item.name;title.append(name);
+  const identity=document.createElement("span");identity.className="integration-identity";
+  const icon=document.createElement("span");icon.className="provider-mark";icon.setAttribute("aria-hidden","true");
+  if(Object.hasOwn(providerIcons,item.id))icon.innerHTML=providerIcons[item.id];
+  else icon.textContent=item.name.slice(0,1).toUpperCase();
+  const name=document.createElement("strong");name.textContent=item.name;identity.append(icon,name);title.append(identity);
   const status=document.createElement("span");status.className="settings-status";
   status.dataset.tone=item.credentialExpired?"warning":"neutral";
   status.textContent=item.credentialExpired?labels.expired_credential:item.connected?labels.configured_credential:labels.not_connected;

@@ -183,3 +183,25 @@ test("settings navigation and fields follow Vectora surfaces without a left bord
   expect(layout.inputTop).toBeGreaterThan(layout.labelTop);
   await expect(page.locator('[data-view="provider"]')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
+
+test("Vectora settings use searchable navigation and structured model fields", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openPanel(page);
+  await page.goto("/?lang=pt");
+  await expect(page.locator("#sessions")).not.toHaveText("—");
+  await page.locator("#sidebarSearch").fill("Modelos");
+  await expect(page.locator('aside nav [data-page]:visible')).toHaveCount(1);
+  await page.locator('aside [data-page="provider"]').click();
+  await expect(page.locator('[data-view="provider"] .settings-section')).toHaveCount(3);
+  await page.locator("#embeddingsModel").fill("embedding-test");
+  await page.locator("#sidebarSearch").fill("Provedores");
+  await page.locator('aside [data-page="providersPage"]').click();
+  await page.locator("#addProfile").click();
+  await expect(page.locator("[data-profile-index]")).toHaveCount(1);
+  await page.locator('[data-profile-field="name"]').fill("local");
+  await page.locator('[data-profile-field="model"]').fill("test-model");
+  await page.locator("#sidebarSearch").fill("Modelos");
+  await page.locator('aside [data-page="provider"]').click();
+  await expect(page.locator("#embeddingsModel")).toHaveValue("embedding-test");
+  await expect(page.locator("#saveBar")).toBeVisible();
+});

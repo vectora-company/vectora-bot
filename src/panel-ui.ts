@@ -1,3 +1,4 @@
+import { PANEL_PROVIDER_ICONS } from "./panel-provider-icons.js";
 import { PANEL_VIEWS } from "./panel-views.js";
 import { panelIcon } from "./panel-icons.js";
 import { PANEL_STYLES } from "./panel-styles.js";
@@ -13,6 +14,11 @@ export function panelLocale(value: string | null | undefined): Locale {
 export function renderPanel(locale: Locale): string {
   const t = (key: keyof typeof m) => m[key]({}, { locale });
   const labels = Object.fromEntries(Object.keys(m).map((key) => [key, t(key as keyof typeof m)]));
+  // Primitivas equivalentes a SettingsSection e SettingsField do Vectora.
+  const section = (title: keyof typeof m, content: string, description?: keyof typeof m) =>
+    `<section class="settings-section"><div class="section-heading"><div><h2>${t(title)}</h2>${description ? `<p class="muted">${t(description)}</p>` : ""}</div></div>${content}</section>`;
+  const field = (label: keyof typeof m, control: string) =>
+    `<label class="settings-field">${t(label)}${control}</label>`;
   const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
   function renderSidebar() {
     const groups = [...new Set(PANEL_VIEWS.map(view => view.group))];
@@ -40,7 +46,8 @@ document.documentElement.dataset.theme=light?"light":"dark";})();
 <div class="shell">
 <aside aria-label="${t("navigation")}">
 <div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
-<button class="search" id="openSearch">${panelIcon("Search")}${t("search")} <kbd>Ctrl K</kbd></button>
+<div class="search"><button type="button" id="openSearch" aria-label="${t("search")}">${panelIcon("Search")}</button>
+<input id="sidebarSearch" type="search" placeholder="${t("search")}" aria-label="${t("search")}"><kbd>Ctrl K</kbd></div>
 ${renderSidebar()}
 <div class="sidefoot">
 <div class="instance-menu" id="instanceMenu" hidden>
@@ -79,39 +86,53 @@ ${renderSidebar()}
 <div class="settings-section"><h2>${t("turns")}</h2><div id="turnStatus" class="muted">${t("loading")}</div></div>
 </section>
 <form id="settings">
-<section class="settings-section" data-view="persona" hidden><h2>${t("persona")}</h2>
-<label>${t("name")} <input id="personaName"></label>
-<label>${t("instructions")} <textarea id="personaInstructions" rows="7"></textarea></label>
-</section>
-<section class="settings-section" data-view="provider" hidden><h2>${t("models")}</h2>
-<label>${t("provider_url")} <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
+<div class="settings-stack" data-view="persona" hidden>
+${section("persona", field("name", '<input id="personaName">') +
+  field("instructions", '<textarea id="personaInstructions" rows="7"></textarea>'))}
+</div>
+<section class="settings-stack" data-view="provider" hidden>
+<div class="settings-section"><h2>${t("chat_model")}</h2>
+<label>${t("provider_url")} <input id="providerBaseUrl" type="url" placeholder="https://api.openai.com/v1"></label>
 <label>${t("model")} <input id="providerModel"></label>
-<label>${t("embeddings")} <input id="embeddings"></label><label>${t("transcription")} <input id="transcription"></label><p class="muted">${t("credentials")}</p></section>
+<p class="muted">${t("credentials")}</p></div>
+${(["embeddings", "transcription"] as const).map(kind => `
+<div class="settings-section"><h2>${t(kind === "embeddings" ? "embeddings_title" : "transcription_title")}</h2>
+<label>${t("provider_url")} <input id="${kind}Url" type="url"></label>
+<label>${t("model")} <input id="${kind}Model"></label>
+<label>${t("protocol")} <input id="${kind}Protocol"></label>
+<p class="muted">${t("media_help")}</p></div>`).join("")}
+</section>
 <section class="settings-section" data-view="channelsPage" hidden><h2>${t("channels")}</h2>
 <p class="muted">${t("channel_restart")}</p><div id="channels"></div></section>
-<section class="settings-section" data-view="repositoriesPage" hidden><h2>${t("repositories")}</h2>
-<label>${t("repo_mode")} <select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select></label>
-<label>${t("repo_lines")} <textarea id="repositories" rows="6"></textarea></label>
-<h2>${t("repo_overrides")}</h2>
-<p class="muted">${t("repo_overrides_desc")}</p>
-<div id="repoOverrides"></div></section>
-<section class="settings-section" data-view="generalPage" hidden><h2>${t("general")}</h2>
-<label>${t("appearance")} · ${t("theme")} <select id="themeSelect"><option value="system">${t("system")}</option><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select></label>
-<label>${t("language")} <select id="locale"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label></section>
-<section class="settings-section" data-view="userPage" hidden><h2>${t("user")}</h2>
-<p class="muted">${t("operator_readonly")}</p></section>
-<section class="settings-section" data-view="providersPage" hidden><h2>${t("providers")}</h2>
-<label>${t("profiles")} <textarea id="providerProfiles" rows="6"></textarea></label>
-<label>${t("fallback")} <textarea id="providerFallback" rows="3"></textarea></label></section>
+<div class="settings-stack" data-view="repositoriesPage" hidden>
+${section("repositories", field("repo_mode", `<select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select>`) +
+  field("repo_lines", '<textarea id="repositories" rows="6"></textarea>'))}
+${section("repo_overrides", '<div id="repoOverrides"></div>', "repo_overrides_desc")}
+</div>
+<div class="settings-stack" data-view="generalPage" hidden>
+${section("appearance", field("theme", `<select id="themeSelect"><option value="system">${t("system")}</option><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select>`))}
+${section("language", field("language", `<select id="locale"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select>`))}
+</div>
+<div class="settings-stack" data-view="userPage" hidden>
+${section("user", `<p class="muted">${t("operator_readonly")}</p>`)}
+</div>
+<section class="settings-stack" data-view="providersPage" hidden>
+<div class="settings-section"><div class="section-heading"><div><h2>${t("provider_profiles_title")}</h2>
+<p class="muted">${t("profile_help")}</p></div>
+<button type="button" class="button" data-variant="outline" id="addProfile">${t("add_profile")}</button></div>
+<div id="profileList" class="settings-stack"></div></div>
+<div class="settings-section"><h2>${t("fallback")}</h2>
+<label>${t("fallback_lines")} <textarea id="providerFallback" rows="3"></textarea></label></div></section>
 <section class="settings-section" data-view="storagePage" hidden><h2>${t("storage")}</h2><div id="storageStats" class="muted"></div></section>
 <section class="settings-section" data-view="memoriesPage" hidden><h2>${t("memories")}</h2>
 <label>${t("search_memory")} <input id="memorySearch"></label>
 <div id="memoryList" class="muted"></div><button class="button" data-variant="destructive" id="clearMemories" type="button">${t("clear_memories")}</button></section>
-<section class="settings-section" data-view="policy" hidden><h2>${t("policy")}</h2>
-<label>${t("language")} <input id="language"></label>
-<label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
-<label>${t("daily_tokens")} <input id="tokensPerDay" type="number" min="1" placeholder="${t("unlimited")}"></label>
-<label>${t("user_tokens")} <input id="tokensPerDayPerUser" type="number" min="1"></label></section>
+<div class="settings-stack" data-view="policy" hidden>
+${section("global_rules", field("language", '<input id="language">') +
+  field("global_rules", '<textarea id="rules" rows="6"></textarea>'))}
+${section("policy", field("daily_tokens", '<input id="tokensPerDay" type="number" min="1">') +
+  field("user_tokens", '<input id="tokensPerDayPerUser" type="number" min="1">'))}
+</div>
 
 </form>
 <section data-view="accountPage" hidden><div class="settings-section"><h2>${t("account")}</h2>
@@ -139,6 +160,7 @@ ${mobileNav}</nav>
 <dialog id="searchDialog"><input id="searchInput" placeholder="${t("search_page")}" aria-label="${t("search_page")}"><div id="searchResults"></div></dialog>
 <script>
 let labels=${encodedLabels};
+let providerIcons=${JSON.stringify(PANEL_PROVIDER_ICONS)};
 let viewDefinitions=${clientViews};
 ${PANEL_CLIENT}
 </script></body></html>`;
