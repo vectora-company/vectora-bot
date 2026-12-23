@@ -81,7 +81,8 @@ function navigate(next){
  updateBar();
  if(next==="storagePage")loadStorage().catch(e=>notice(e.message));
  if(next==="memoriesPage")loadMemories().catch(e=>notice(e.message));
- window.scrollTo(0,0);
+ document.querySelector("main")?.scrollTo(0,0);
+ document.querySelector("aside nav [aria-current=page]")?.scrollIntoView({block:"nearest"});
 }
 const navIcons={generalPage:"⚙",userPage:"♙",providersPage:"◇",memoriesPage:"▤",storagePage:"▣"};
 document.querySelectorAll("aside nav [data-page]").forEach(el=>{
