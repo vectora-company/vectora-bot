@@ -8,7 +8,7 @@ describe("panel interface", () => {
     const html = execFileSync("bun", ["-e",
       'import {renderPanel} from "./src/panel-ui.ts"; process.stdout.write(renderPanel("pt"))',
     ], { encoding: "utf8" });
-    for (const text of ["Português", "Español", "⚙", "⌃", "·"]) expect(html).toContain(text);
+    for (const text of ["Português", "Español", "<svg", "aria-hidden"]) expect(html).toContain(text);
     expect(html).not.toContain(String.fromCharCode(92) + "u00");
     expect(() => new Script(html.match(/<script>([\s\S]*?)<\/script>/)![1]!)).not.toThrow();
   });

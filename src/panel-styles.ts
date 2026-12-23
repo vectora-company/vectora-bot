@@ -136,6 +136,13 @@ nav button[aria-current="page"]{box-shadow:inset 2px 0 var(--ring)}
 .settings-section h2,.card h2{font-size:14px;font-weight:500}
 .settings-field{display:grid;gap:4px;font-size:12px;color:var(--foreground)}
 .settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.health-row{flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)}
+.health-meta{flex-basis:100%;color:var(--muted-foreground);font-size:12px}
+.health-meta:empty{display:none}
+aside svg,.mobile-top svg,.bottom-nav svg,.menu-item svg{width:16px;height:16px;flex:none}
+.menu-item{gap:8px}
+.theme-options button{display:inline-flex;align-items:center}
+.chevron{display:inline-flex}
 .settings-status{display:inline-flex;align-items:center;gap:4px;border:1px solid currentColor;border-radius:var(--radius);padding:2px 6px;font-size:12px}
 .settings-status[data-tone="success"]{color:var(--success)}
 .settings-status[data-tone="warning"]{color:var(--warning)}

@@ -84,11 +84,8 @@ function navigate(next){
  document.querySelector("main")?.scrollTo(0,0);
  document.querySelector("aside nav [aria-current=page]")?.scrollIntoView({block:"nearest"});
 }
-const navIcons={generalPage:"⚙",userPage:"♙",providersPage:"◇",memoriesPage:"▤",storagePage:"▣"};
 document.querySelectorAll("aside nav [data-page]").forEach(el=>{
  const title=el.textContent.trim();el.setAttribute("aria-label",title);el.title=title;
- if(!el.querySelector("svg")){const icon=document.createElement("span");icon.className="nav-icon";
- icon.setAttribute("aria-hidden","true");icon.textContent=navIcons[el.dataset.page]||"◇";el.prepend(icon)}
 });
 document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
 $("mobileSearch").onclick=()=>openSearch();
@@ -299,12 +296,22 @@ function renderHealth(health){
  const names={initializing:labels.initializing,connected:labels.connected_state,reconnecting:labels.reconnecting,
   disconnected:labels.disconnected,unknown:labels.unknown,running:labels.running,unavailable:labels.disconnected};
  const date=n=>n?new Date(n).toLocaleString(document.documentElement.lang):labels.unknown;
- const rows=health.channels.map(c=>c.channel+" / "+labels.process+": "+names[c.process]+" / "+names[c.connection]+" / "+date(c.measuredAt));
- rows.push(labels.queue_age+": "+(health.queue.size===0?labels.no_items:health.queue.ageMs==null?labels.unknown:Math.round(health.queue.ageMs/1000)+"s"));
- rows.push("Engine: "+(names[health.engine.state]||labels.unknown));
- rows.push(labels.last_turn+": "+date(health.lastCompletedTurnStartedAt));
- rows.push(labels.last_read+": "+date(health.measuredAt));
- summary(box,rows,labels.unknown);
+ const row=(title,state,detail,tone)=>{
+  const line=document.createElement("div");line.className="settings-row health-row";
+  const name=document.createElement("span");name.textContent=title;line.append(name);
+  const badge=document.createElement("span");badge.className="settings-status";badge.dataset.tone=tone;
+  badge.textContent=state;line.append(badge);
+  const meta=document.createElement("small");meta.className="health-meta";meta.textContent=detail;line.append(meta);box.append(line);
+ };
+ for(const c of health.channels){
+  const state=names[c.connection]||labels.unknown;
+  row(c.channel,state,labels.process+": "+(names[c.process]||labels.unknown)+String.fromCodePoint(183)+date(c.measuredAt),
+    c.connection==="connected"?"success":c.connection==="reconnecting"?"warning":"neutral");
+ }
+ row(labels.deliveries,String(health.queue.size),labels.queue_age+": "+(health.queue.size===0?labels.no_items:health.queue.ageMs==null?labels.unknown:Math.round(health.queue.ageMs/1000)+"s"),"neutral");
+ row(labels.engine_health,names[health.engine.state]||labels.unknown,labels.last_read+": "+date(health.measuredAt),
+  health.engine.state==="running"?"success":"neutral");
+ row(labels.last_turn,date(health.lastCompletedTurnStartedAt),"","neutral");
 }
 async function refreshHealth(){try{const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
   const s=await api("/api/status");renderHealth(s.health)}catch{
