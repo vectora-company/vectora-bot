@@ -56,7 +56,7 @@
     "start": "node dist/cli.js",
     "dev": "bun run i18n && bun src/cli.ts",
     "bot:serve": "bun src/cli.ts serve",
-    "bot:package": "bun scripts/build.ts",
+    "bot:package": "bun run i18n && bun scripts/build.ts",
     "typecheck": "bun run i18n && tsc --noEmit",
     "test": "bun run i18n && vitest run",
     "check": "bun run lint && bun run typecheck && bun run test",
