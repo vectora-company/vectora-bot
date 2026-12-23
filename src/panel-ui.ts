@@ -167,7 +167,7 @@ dialog::backdrop{background:#0008}
 <dialog id="searchDialog"><input id="searchInput" placeholder="${t("search_page")}" aria-label="${t("search_page")}"><div id="searchResults"></div></dialog>
 <script>
 const labels=${encodedLabels};
-let csrf="", config=null, page="overview";
+let csrf="", config=null, page="overview", repoDraft={}, previousNames=new Set();
 const $=id=>document.getElementById(id);
 const pages={
  overview:[labels.overview,labels.overview_desc],
@@ -239,6 +239,8 @@ function fill(){
  $("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;
  $("repositories").value=config.repositories.names.join("\n");$("rules").value=config.rules;
  $("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";
+ repoDraft=structuredClone(config.repositoryOverrides||{});
+ previousNames=new Set(config.repositories.names.map(x=>x.toLowerCase()));
  renderRepoOverrides();
  $("channels").replaceChildren();
  for(const [name,settings] of Object.entries(config.channels)){
@@ -252,20 +254,34 @@ function fill(){
 }
 function renderRepoOverrides(){
  const box=$("repoOverrides");box.replaceChildren();
- const repos=[...new Set([...config.repositories.names,...Object.keys(config.repositoryOverrides||{})])].sort();
+ const names=lines($("repositories").value).map(x=>x.toLowerCase());
+ const repos=[...new Set([...names,...Object.keys(repoDraft)])].sort();
  let org="";
  for(const repo of repos){
   const owner=repo.split("/")[0];
   if(owner!==org){org=owner;const h=document.createElement("p");h.className="muted";h.style.padding="12px 16px 0";h.textContent=labels.organization+": "+owner;box.append(h)}
-  const override=(config.repositoryOverrides||{})[repo]||{};
+  const override=repoDraft[repo]||{};
   const langLabel=document.createElement("label"),lang=document.createElement("input");
   langLabel.textContent=repo+" · "+labels.repo_language;lang.placeholder=labels.inherit_global+" ("+config.language+")";
   lang.value=override.language||"";lang.dataset.repoLanguage=repo;langLabel.append(lang);box.append(langLabel);
   const rulesLabel=document.createElement("label"),rules=document.createElement("textarea");
   rulesLabel.textContent=repo+" · "+labels.repo_rules;rules.rows=3;rules.value=override.rules||"";
   rules.dataset.repoRules=repo;rulesLabel.append(rules);box.append(rulesLabel);
+  const remove=document.createElement("button");remove.type="button";remove.className="menu-item";
+  remove.textContent=labels.clear_override;remove.onclick=()=>{delete repoDraft[repo];renderRepoOverrides()};box.append(remove);
+  function update(){
+   const language=lang.value.trim(),text=rules.value.trim();
+   if(language||text)repoDraft[repo]={...(language?{language}:{}),...(text?{rules:text}:{})};
+   else delete repoDraft[repo];
+  }
+  lang.oninput=update;rules.oninput=update;
  }
 }
+$("repositories").onchange=()=>{
+ const names=new Set(lines($("repositories").value).map(x=>x.toLowerCase()));
+ for(const old of previousNames)if(!names.has(old))delete repoDraft[old];
+ previousNames=names;renderRepoOverrides();
+};
 function summary(el,rows,empty){
  el.replaceChildren();if(!rows.length){el.textContent=empty;return}
  for(const text of rows){const p=document.createElement("p");p.textContent=text;el.append(p)}
@@ -289,12 +305,8 @@ $("settings").onsubmit=async e=>{
   next.provider={...next.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};
   next.language=$("language").value;next.repositories={mode:$("repositoriesMode").value,names:lines($("repositories").value)};
   next.rules=$("rules").value;
-  next.repositoryOverrides={};
-  document.querySelectorAll("[data-repo-language]").forEach(el=>{
-   const repo=el.dataset.repoLanguage,language=el.value.trim();
-   const rules=document.querySelector('[data-repo-rules="'+repo+'"]').value.trim();
-   if(language||rules)next.repositoryOverrides[repo]={...(language?{language}:{}),...(rules?{rules}:{})};
-  });next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
+  next.repositoryOverrides=structuredClone(repoDraft);
+  next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
   document.querySelectorAll("[data-channel]").forEach(el=>next.channels[el.dataset.channel].enabled=el.checked);
   document.querySelectorAll("[data-allowed]").forEach(el=>next.channels[el.dataset.allowed].allowedUsers=lines(el.value));
   const saved=await api("/api/config",{method:"PUT",body:JSON.stringify(next)});

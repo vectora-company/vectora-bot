@@ -64,12 +64,13 @@
   "signed_out": "Local session ended.",
   "instance_menu": "Instance menu",
   "repo_overrides": "Per-repository settings",
-  "repo_overrides_desc": "Each repository's own language and rules, above the global ones. Empty inherits global.",
+  "repo_overrides_desc": "The repository language replaces the global language. Repository rules are appended to global rules.",
   "repo_language": "Repository language",
   "repo_rules": "Repository rules",
   "organization": "Organization",
   "inherit_global": "Use global",
   "integration_status": "Integration status",
   "connected": "enabled",
-  "disabled": "disabled"
+  "disabled": "disabled",
+  "clear_override": "Clear repository settings"
 }

@@ -42,6 +42,23 @@ describe("versioned bot configuration", () => {
     expect(() => migrateBotConfig({ version: 1, language: "not a language!" })).toThrow();
   });
 
+  it("persists overrides and restores global settings after clearing them", () => {
+    const path = tempPath();
+    const config = migrateBotConfig({
+      version: 3, language: "en", rules: "Global",
+      repositories: { mode: "selected", names: ["Owner/Repo"] },
+      repositoryOverrides: { "Owner/Repo": { language: "pt-BR", rules: "Specific" } },
+    });
+    saveBotConfig(path, config);
+    expect(resolveRepositoryConfig(loadBotConfig(path), "OWNER/REPO")).toEqual({
+      enabled: true, language: "pt-BR", rules: "Global\n\nSpecific",
+    });
+    saveBotConfig(path, { ...config, repositoryOverrides: {} });
+    expect(resolveRepositoryConfig(loadBotConfig(path), "owner/repo")).toEqual({
+      enabled: true, language: "en", rules: "Global",
+    });
+  });
+
   it("migrates the unversioned legacy format and refuses future versions", () => {
     const migrated = migrateBotConfig({ language: "en", repositories: ["owner/repo"] });
     expect(migrated.version).toBe(3);

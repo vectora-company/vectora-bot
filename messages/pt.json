@@ -64,12 +64,13 @@
   "signed_out": "Sessão local encerrada.",
   "instance_menu": "Menu da instância",
   "repo_overrides": "Configuração por repositório",
-  "repo_overrides_desc": "Idioma e regras próprias de cada repositório, acima das globais. Vazio usa o global.",
+  "repo_overrides_desc": "O idioma específico substitui o global. As regras específicas são acrescentadas às globais.",
   "repo_language": "Idioma do repositório",
   "repo_rules": "Regras do repositório",
   "organization": "Organização",
   "inherit_global": "Usar global",
   "integration_status": "Status das integrações",
   "connected": "habilitado",
-  "disabled": "desabilitado"
+  "disabled": "desabilitado",
+  "clear_override": "Limpar configuração específica"
 }

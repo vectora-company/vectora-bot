@@ -64,12 +64,13 @@
   "signed_out": "Sesión local cerrada.",
   "instance_menu": "Menú de instancia",
   "repo_overrides": "Configuración por repositorio",
-  "repo_overrides_desc": "Idioma y reglas propios de cada repositorio, sobre los globales. Vacío usa el global.",
+  "repo_overrides_desc": "El idioma específico sustituye al global. Las reglas específicas se añaden a las globales.",
   "repo_language": "Idioma del repositorio",
   "repo_rules": "Reglas del repositorio",
   "organization": "Organización",
   "inherit_global": "Usar global",
   "integration_status": "Estado de integraciones",
   "connected": "habilitado",
-  "disabled": "deshabilitado"
+  "disabled": "deshabilitado",
+  "clear_override": "Borrar configuración específica"
 }

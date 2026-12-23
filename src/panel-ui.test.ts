@@ -29,8 +29,8 @@ describe("panel interface", () => {
 
   it("edits per-repository language and rules above the global settings", () => {
     expect(PANEL_HTML).toContain('id="repoOverrides"');
-    expect(PANEL_HTML).toContain("data-repo-language");
-    expect(PANEL_HTML).toContain("data-repo-rules");
+    expect(PANEL_HTML).toContain("dataset.repoLanguage");
+    expect(PANEL_HTML).toContain("dataset.repoRules");
     expect(PANEL_HTML).toContain("repositoryOverrides");
     expect(renderPanel("en")).toContain("Per-repository settings");
     expect(renderPanel("es")).toContain("Configuración por repositorio");
