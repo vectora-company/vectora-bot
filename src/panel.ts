@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { loadBotConfig, migrateBotConfig, saveBotConfig } from "./bot-config.js";
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
-import { PANEL_HTML } from "./panel-ui.js";
+import { panelLocale, renderPanel } from "./panel-ui.js";
 
 export interface PanelOptions {
   store: SessionStore;
@@ -170,8 +170,12 @@ export class ControlPanel {
       return this.json(response, 200, { ok: true, version: VERSION, chat: false });
     }
     if (request.method === "GET" && url.pathname === "/") {
+      const selected = url.searchParams.get("lang");
+      const cookie = /(?:^|;\s*)PARAGLIDE_LOCALE=([a-zA-Z-]+)/.exec(request.headers.cookie ?? "")?.[1];
+      const locale = panelLocale(selected ?? cookie ?? request.headers["accept-language"]?.split(",")[0]?.split(";")[0]);
+      if (selected) response.setHeader("Set-Cookie", `PARAGLIDE_LOCALE=${locale}; Path=/; SameSite=Strict; Max-Age=31536000`);
       this.headers(response, "text/html; charset=utf-8");
-      response.writeHead(200).end(PANEL_HTML); return;
+      response.writeHead(200).end(renderPanel(locale)); return;
     }
     if (request.method === "GET" && url.pathname === "/api/session") {
       // A sessão automática só existe no listener de loopback. Rejeita

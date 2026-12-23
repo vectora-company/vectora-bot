@@ -1,8 +1,19 @@
+import { m } from "./paraglide/messages.js";
+import { baseLocale, locales, type Locale } from "./paraglide/runtime.js";
+
 /** Interface local do painel de controle. */
-export const PANEL_HTML = String.raw`<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8">
+export function panelLocale(value: string | null | undefined): Locale {
+  return locales.find((locale) => locale === value?.toLowerCase().split("-")[0]) ?? baseLocale;
+}
+
+export function renderPanel(locale: Locale): string {
+  const t = (key: keyof typeof m) => m[key]({}, { locale });
+  const labels = Object.fromEntries(Object.keys(m).map((key) => [key, t(key as keyof typeof m)]));
+  const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
+  return String.raw`<!doctype html>
+<html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vectora Bot — painel de controle</title>
+<title>${t("panel_title")}</title>
 <link rel="icon" href="/assets/favicon.ico">
 <style>
 :root{color-scheme:dark;--bg:#151718;--side:#1b1d1e;--panel:#17191a;--surface:#242728;--line:#333638;--text:#ededed;--muted:#a9adaf;--accent:#f28b45;--hover:#292c2e}
@@ -58,71 +69,76 @@ dialog::backdrop{background:#0008}
 @media(max-width:720px){.shell{grid-template-columns:1fr}aside{height:auto;position:static;padding:12px;gap:8px}nav{display:flex;flex-wrap:wrap}nav button{width:auto}.group,.sidefoot{display:none}.workspace{margin:0 8px 8px}main{padding:20px 14px}form .card>label,#channels>label{grid-template-columns:1fr;gap:6px}}
 </style></head><body>
 <div class="shell">
-<aside aria-label="Navegação do painel">
+<aside aria-label="${t("navigation")}">
 <div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
-<button class="search" id="openSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>Buscar <kbd>Ctrl K</kbd></button>
+<button class="search" id="openSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>${t("search")} <kbd>Ctrl K</kbd></button>
 <nav>
-<div class="group">Monitoramento</div>
-<button data-page="overview" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Visão geral</button>
-<div class="group">Configuração</div>
-<button data-page="persona"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Persona</button>
-<button data-page="provider"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>Modelos</button>
-<button data-page="channelsPage"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></svg>Canais</button>
-<button data-page="repositoriesPage"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>Repositórios</button>
-<button data-page="policy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM8 12l3 3 5-6"/></svg>Regras e limites</button>
+<div class="group">${t("monitoring")}</div>
+<button data-page="overview" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>${t("overview")}</button>
+<div class="group">${t("settings")}</div>
+<button data-page="persona"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>${t("persona")}</button>
+<button data-page="provider"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>${t("models")}</button>
+<button data-page="channelsPage"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></svg>${t("channels")}</button>
+<button data-page="repositoriesPage"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>${t("repositories")}</button>
+<button data-page="policy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM8 12l3 3 5-6"/></svg>${t("policy")}</button>
 </nav>
-<div class="sidefoot"><div class="avatar">VB</div><div>Vectora Bot<small>Local · <span id="version">instância</span></small></div></div>
+<div class="sidefoot"><div class="avatar">VB</div><div>Vectora Bot<small>${t("local")} · <span id="version">${t("instance")}</span></small></div></div>
 </aside>
 <div class="workspace">
-<div class="tabs" role="tablist" aria-label="Área do painel">
-<button class="tab" data-tab="overview" role="tab" aria-selected="true">Visão geral</button>
-<button class="tab" data-tab="settings" role="tab" aria-selected="false">Configurações</button>
+<div class="tabs" role="tablist" aria-label="${t("panel_area")}">
+<button class="tab" data-tab="overview" role="tab" aria-selected="true">${t("overview")}</button>
+<button class="tab" data-tab="settings" role="tab" aria-selected="false">${t("settings")}</button>
+<select id="locale" aria-label="${t("language")}" style="width:auto;margin-left:auto">
+<option value="pt" ${locale === "pt" ? "selected" : ""}>Português</option>
+<option value="en" ${locale === "en" ? "selected" : ""}>English</option>
+<option value="es" ${locale === "es" ? "selected" : ""}>Español</option></select>
 </div>
 <main>
-<header><h1 id="title">Visão geral</h1><p id="subtitle">Acompanhe a atividade do seu Bot.</p></header>
+<header><h1 id="title">${t("overview")}</h1><p id="subtitle">${t("overview_desc")}</p></header>
 <section data-view="overview">
 <div class="metrics">
-<div class="metric"><span>Sessões</span><strong id="sessions">—</strong></div>
-<div class="metric"><span>Reviews na fila</span><strong id="queued">—</strong></div>
-<div class="metric"><span>Entregas pendentes</span><strong id="undelivered">—</strong></div>
-<div class="metric"><span>Tokens nas últimas 24 h</span><strong id="usage">—</strong></div>
+<div class="metric"><span>${t("sessions")}</span><strong id="sessions">—</strong></div>
+<div class="metric"><span>${t("queued")}</span><strong id="queued">—</strong></div>
+<div class="metric"><span>${t("deliveries")}</span><strong id="undelivered">—</strong></div>
+<div class="metric"><span>${t("tokens")}</span><strong id="usage">—</strong></div>
 </div>
-<div class="card"><h2>Atividade por canal</h2><div id="channelStatus" class="muted">Carregando…</div></div>
-<div class="card"><h2>Turnos</h2><div id="turnStatus" class="muted">Carregando…</div></div>
+<div class="card"><h2>${t("channel_activity")}</h2><div id="channelStatus" class="muted">${t("loading")}</div></div>
+<div class="card"><h2>${t("turns")}</h2><div id="turnStatus" class="muted">${t("loading")}</div></div>
 </section>
 <form id="settings">
-<section class="card" data-view="persona" hidden><h2>Persona</h2>
-<label>Nome <input id="personaName"></label>
-<label>Instruções <textarea id="personaInstructions" rows="7"></textarea></label>
-<label>Idioma <input id="language"></label></section>
-<section class="card" data-view="provider" hidden><h2>Modelo de linguagem</h2>
-<label>URL do provider <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
-<label>Modelo <input id="providerModel"></label>
-<p class="muted">Credenciais permanecem no ambiente do operador.</p></section>
-<section class="card" data-view="channelsPage" hidden><h2>Canais</h2>
-<p class="muted">Alterar a ativação de um canal exige reiniciar seu processo.</p><div id="channels"></div></section>
-<section class="card" data-view="repositoriesPage" hidden><h2>Repositórios</h2>
-<label>Modo <select id="repositoriesMode"><option value="all">Todos da instalação</option><option value="selected">Selecionados</option></select></label>
-<label>Repositórios, um por linha <textarea id="repositories" rows="6"></textarea></label></section>
-<section class="card" data-view="policy" hidden><h2>Regras e limites</h2>
-<label>Regras globais <textarea id="rules" rows="6"></textarea></label>
-<label>Tokens por dia <input id="tokensPerDay" type="number" min="1" placeholder="Sem teto"></label>
-<label>Tokens por usuário por dia <input id="tokensPerDayPerUser" type="number" min="1"></label></section>
-<button class="action" id="save" type="submit" hidden>Salvar alterações</button>
+<section class="card" data-view="persona" hidden><h2>${t("persona")}</h2>
+<label>${t("name")} <input id="personaName"></label>
+<label>${t("instructions")} <textarea id="personaInstructions" rows="7"></textarea></label>
+<label>${t("language")} <input id="language"></label></section>
+<section class="card" data-view="provider" hidden><h2>${t("models")}</h2>
+<label>${t("provider_url")} <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
+<label>${t("model")} <input id="providerModel"></label>
+<p class="muted">${t("credentials")}</p></section>
+<section class="card" data-view="channelsPage" hidden><h2>${t("channels")}</h2>
+<p class="muted">${t("channel_restart")}</p><div id="channels"></div></section>
+<section class="card" data-view="repositoriesPage" hidden><h2>${t("repositories")}</h2>
+<label>${t("repo_mode")} <select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select></label>
+<label>${t("repo_lines")} <textarea id="repositories" rows="6"></textarea></label></section>
+<section class="card" data-view="policy" hidden><h2>${t("policy")}</h2>
+<label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
+<label>${t("daily_tokens")} <input id="tokensPerDay" type="number" min="1" placeholder="${t("unlimited")}"></label>
+<label>${t("user_tokens")} <input id="tokensPerDayPerUser" type="number" min="1"></label></section>
+<button class="action" id="save" type="submit" hidden>${t("save")}</button>
 </form>
 <p id="message" role="status"></p>
 </main></div></div>
-<dialog id="searchDialog"><input id="searchInput" placeholder="Buscar página…" aria-label="Buscar página"><div id="searchResults"></div></dialog>
+<dialog id="searchDialog"><input id="searchInput" placeholder="${t("search_page")}" aria-label="${t("search_page")}"><div id="searchResults"></div></dialog>
 <script>
+const labels=${encodedLabels};
 let csrf="", config=null, page="overview";
 const $=id=>document.getElementById(id);
 const pages={
- overview:["Visão geral","Acompanhe a atividade do seu Bot."],
- persona:["Persona","Defina o comportamento e o idioma do agente."],
- provider:["Modelos","Configure o modelo usado pela Engine."],
- channelsPage:["Canais","Gerencie os canais disponíveis."],
- repositoriesPage:["Repositórios","Defina os repositórios autorizados."],
- policy:["Regras e limites","Configure regras e orçamento de tokens."]
+ overview:[labels.overview,labels.overview_desc],
+ persona:[labels.persona,labels.persona_desc],
+ provider:[labels.models,labels.models_desc],
+ channelsPage:[labels.channels,labels.channels_desc],
+ repositoriesPage:[labels.repositories,labels.repositories_desc],
+ policy:[labels.policy,labels.policy_desc]
 };
 function navigate(next){
  if(!pages[next])return;
@@ -136,6 +152,7 @@ function navigate(next){
 }
 document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
 document.querySelectorAll("[data-tab]").forEach(el=>el.onclick=()=>navigate(el.dataset.tab==="overview"?"overview":"persona"));
+$("locale").onchange=()=>{const url=new URL(location.href);url.searchParams.set("lang",$("locale").value);location.href=url.toString()};
 const dialog=$("searchDialog");
 function searchPages(){
  const q=$("searchInput").value.toLocaleLowerCase("pt-BR").trim();
@@ -165,9 +182,9 @@ function fill(){
  for(const [name,settings] of Object.entries(config.channels)){
   const label=document.createElement("label"),check=document.createElement("input");
   check.type="checkbox";check.checked=settings.enabled;check.dataset.channel=name;
-  label.append(check,document.createTextNode(name+" habilitado"));$("channels").append(label);
+  label.append(check,document.createTextNode(name+" "+labels.enabled));$("channels").append(label);
   const allowed=document.createElement("label"),area=document.createElement("textarea");
-  allowed.textContent="Usuários permitidos em "+name+" (um por linha)";area.rows=3;
+  allowed.textContent=labels.allowed_users+" · "+name;area.rows=3;
   area.dataset.allowed=name;area.value=settings.allowedUsers.join("\n");allowed.append(area);$("channels").append(allowed);
  }
 }
@@ -181,10 +198,10 @@ async function connect(){
   const s=await api("/api/status");$("version").textContent=s.version;
   $("sessions").textContent=s.sessions;$("queued").textContent=s.queuedReviews;
   $("undelivered").textContent=s.undelivered;$("usage").textContent=s.usage.totalTokens;
-  summary($("channelStatus"),s.channels.map(c=>c.channel+" · "+c.sessions+" sessões · "+c.pendingApprovals+" aprovações"),"Nenhuma atividade registrada.");
-  summary($("turnStatus"),Object.entries(s.turns).map(([k,v])=>k+" · "+v),"Nenhum turno registrado.");
+  summary($("channelStatus"),s.channels.map(c=>c.channel+" · "+c.sessions+" "+labels.session_unit+" · "+c.pendingApprovals+" "+labels.approval_unit),labels.no_activity);
+  summary($("turnStatus"),Object.entries(s.turns).map(([k,v])=>k+" · "+v),labels.no_turns);
   config=await api("/api/config");fill();
- }catch(e){$("message").textContent="Falha ao conectar: "+e.message}
+ }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
 }
 $("settings").onsubmit=async e=>{
  e.preventDefault();if(!config)return;
@@ -197,8 +214,11 @@ $("settings").onsubmit=async e=>{
   document.querySelectorAll("[data-channel]").forEach(el=>next.channels[el.dataset.channel].enabled=el.checked);
   document.querySelectorAll("[data-allowed]").forEach(el=>next.channels[el.dataset.allowed].allowedUsers=lines(el.value));
   const saved=await api("/api/config",{method:"PUT",body:JSON.stringify(next)});
-  config=saved;fill();$("message").textContent=saved.notice||"Configuração salva.";
- }catch(e){$("message").textContent="Falha ao salvar: "+e.message}
+  config=saved;fill();$("message").textContent=labels.saved;
+ }catch(e){$("message").textContent=labels.save_error+": "+e.message}
 };
 navigate("overview");connect();
 </script></body></html>`;
+}
+
+export const PANEL_HTML = renderPanel(baseLocale);

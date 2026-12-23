@@ -1,6 +1,6 @@
 import { Script } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { PANEL_HTML } from "./panel-ui.js";
+import { PANEL_HTML, panelLocale, renderPanel } from "./panel-ui.js";
 
 describe("panel interface", () => {
   it("provides navigation to every settings view without a banner or token fields", () => {
@@ -17,5 +17,18 @@ describe("panel interface", () => {
     const script = PANEL_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     expect(script).toBeTruthy();
     expect(() => new Script(script!)).not.toThrow();
+  });
+
+  it("renders each locale with real Unicode and a valid browser script", () => {
+    for (const [locale, title] of [["pt", "Visão geral"], ["en", "Overview"], ["es", "Vista general"]] as const) {
+      const html = renderPanel(locale);
+      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html).toContain(title);
+      expect(html).not.toMatch(/\\\\u00[0-9a-f]{2}/i);
+      const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+      expect(() => new Script(script!)).not.toThrow();
+    }
+    expect(panelLocale("pt-BR")).toBe("pt");
+    expect(panelLocale("unknown")).toBe("pt");
   });
 });

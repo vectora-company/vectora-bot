@@ -144,6 +144,11 @@ no terminal para criar a sessão local automaticamente. `scons start` inicia `se
 exige a configuração do GitHub e do provedor descrita em `docs/integration.md`.
 Para o chat, configure também o modelo e a URL do provedor.
 
+O painel usa Paraglide com o projeto Inlang em `project.inlang/` e as
+traduções em `messages/{pt,en,es}.json`. O seletor do painel guarda o idioma
+em cookie. Execute `bun run i18n` para regenerar os arquivos locais após
+alterar mensagens. Build, testes e `scons dev` também executam a compilação.
+
 ## Estrutura
 
 - `src/cli.ts` — comandos: `serve`, `chat`, `telegram`, `whatsapp`, `slack`,

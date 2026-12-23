@@ -62,7 +62,7 @@ def commands_for(name, *, latest=False, bot_command=None):
         if bot_command not in BOT_COMMANDS:
             raise ValueError(f"Comando do Bot desconhecido: {bot_command}")
         if name == "dev":
-            return [("bun", "src/cli.ts", bot_command)]
+            return [("bun", "run", "i18n"), ("bun", "src/cli.ts", bot_command)]
         return [("node", "dist/cli.js", bot_command)]
     if name == "ci":
         return [*commands_for("install"), *commands_for("build"),
