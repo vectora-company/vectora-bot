@@ -139,6 +139,24 @@ nav button[aria-current="page"]{box-shadow:inset 2px 0 var(--ring)}
 .health-row{flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)}
 .health-meta{flex-basis:100%;color:var(--muted-foreground);font-size:12px}
 .health-meta:empty{display:none}
+.integration-card summary{cursor:pointer;list-style:none}
+.integration-card summary::-webkit-details-marker{display:none}
+.integration-card summary:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.integration-card[open] summary{margin-bottom:12px}
+.integration-card>input,.integration-card>button{margin-top:8px}
+.memory-row{border-bottom:1px solid var(--border);padding:8px 0;align-items:flex-start}
+.memory-row p{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#memoryList{padding:12px 16px;color:var(--foreground)}
+#clearMemories{margin:12px 16px 16px}
+[data-view="accountPage"] .card{max-width:480px}
+#accountLogin label{display:grid;gap:4px;margin:12px 0;font-size:12px}
+#accountLogin p{display:flex;flex-wrap:wrap;gap:8px}
+#accountLogin .menu-item{border:1px solid var(--input)}
+#accountStatus{font-size:12px}
+form .card>label{font-size:12px}
+form .card input,form .card select{min-height:32px}
+@media(max-width:768px){form .card input,form .card select{min-height:44px}}
+
 aside svg,.mobile-top svg,.bottom-nav svg,.menu-item svg{width:16px;height:16px;flex:none}
 .menu-item{gap:8px}
 .theme-options button{display:inline-flex;align-items:center}

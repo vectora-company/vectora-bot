@@ -333,10 +333,11 @@ async function loadMemories(){
  const data=await api("/api/memories?q="+encodeURIComponent($("memorySearch").value)),box=$("memoryList");
  box.replaceChildren();if(!data.memories.length){box.textContent=labels.no_memories;return}
  for(const item of data.memories){
-  const p=document.createElement("p");p.textContent=(item.channel||"")+""+String.fromCodePoint(183)+""+item.text;
-  const b=document.createElement("button");b.textContent=labels.delete;b.onclick=async()=>{
+  const row=document.createElement("div");row.className="memory-row settings-row";
+  const p=document.createElement("p");p.textContent=(item.channel||"")+String.fromCodePoint(183)+item.text;
+  const b=document.createElement("button");b.className="button";b.dataset.variant="destructive";b.textContent=labels.delete;b.onclick=async()=>{
    if(confirm(labels.delete))try{await api("/api/memories",{method:"DELETE",body:JSON.stringify({session:item.session,callId:item.callId})});await loadMemories()}catch(e){notice(e.message)}
-  };box.append(p,b);
+  };row.append(p,b);box.append(row);
  }
 }
 $("memorySearch").oninput=()=>loadMemories().catch(e=>notice(e.message));
@@ -374,9 +375,13 @@ function renderIntegrations(){
  const box=$("integrationList");box.replaceChildren();
  for(const item of integrations){
   if(q&&!(item.name+" "+item.id).toLocaleLowerCase().includes(q))continue;
-  const card=document.createElement("div");card.className="card";
-  const title=document.createElement("h2");title.textContent=item.name+""+String.fromCodePoint(183)+""+
-   (item.credentialExpired?labels.expired_credential:item.connected?labels.configured_credential:labels.not_connected);card.append(title);
+  const card=document.createElement("details");card.className="card integration-card";
+  const title=document.createElement("summary");title.className="settings-row";
+  const name=document.createElement("strong");name.textContent=item.name;title.append(name);
+  const status=document.createElement("span");status.className="settings-status";
+  status.dataset.tone=item.credentialExpired?"warning":"neutral";
+  status.textContent=item.credentialExpired?labels.expired_credential:item.connected?labels.configured_credential:labels.not_connected;
+  title.append(status);card.append(title);
   const desc=document.createElement("p");desc.className="muted";desc.textContent=item.description;card.append(desc);
   if(item.kind!=="apikey"){
    const oauth=document.createElement("button");oauth.type="button";oauth.className="action";
@@ -409,7 +414,10 @@ function renderIntegrations(){
   if(item.connected){
    const off=document.createElement("button");off.type="button";off.className="menu-item";
    off.style.width="auto";off.textContent=labels.disconnect;
-   off.onclick=async()=>{if(!confirm(labels.disconnect))return;await api("/api/integrations/"+item.id,{method:"DELETE"});loadIntegrations()};
+   off.className="button";off.dataset.variant="destructive";
+   off.onclick=async()=>{if(!confirm(labels.disconnect))return;
+    try{await api("/api/integrations/"+item.id,{method:"DELETE"});await loadIntegrations()}
+    catch(e){notice(labels.connection_error+": "+e.message)}};
    card.append(off);
   }
   box.append(card);
