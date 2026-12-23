@@ -5,42 +5,62 @@ export const PANEL_HTML = String.raw`<!doctype html>
 <title>Vectora Bot — painel de controle</title>
 <link rel="icon" href="/assets/favicon.ico">
 <style>
-:root{color-scheme:dark;--bg:#141617;--side:#1b1d1f;--surface:#202325;--line:#34383b;--text:#e7e9ea;--muted:#a2a8ad;--accent:#8ec5f5;--active:#30383e}
+:root{color-scheme:dark;--bg:#151718;--side:#1b1d1e;--panel:#17191a;--surface:#242728;--line:#333638;--text:#ededed;--muted:#a9adaf;--accent:#f28b45;--hover:#292c2e}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,sans-serif}
-.shell{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
-aside{background:var(--side);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:24px;position:sticky;top:0;height:100vh}
-.brand{display:flex;align-items:center;gap:10px;padding:0 8px;font-weight:650;font-size:17px;letter-spacing:-.03em}
-.brand img{width:32px;height:32px;object-fit:contain}
-nav{display:grid;gap:4px}
-.group{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);padding:10px 10px 5px;font-weight:600}
-nav button{display:flex;align-items:center;gap:11px;text-align:left;width:100%;border:0;background:transparent;color:var(--muted);border-radius:7px;padding:9px 10px;font:inherit;cursor:pointer}
-nav button:hover,nav button[aria-current="page"]{background:var(--active);color:var(--text)}
-nav button[aria-current="page"]{font-weight:600}
-nav svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.sidefoot{margin-top:auto;padding:12px 10px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
-main{width:100%;max-width:1100px;padding:36px clamp(20px,4vw,64px) 60px}
-header{margin-bottom:26px}
-h1{font-size:28px;letter-spacing:-.04em;line-height:1.2;margin:0 0 6px;font-weight:650}
-h2{font-size:17px;margin:0 0 12px;font-weight:600}
-p{margin:0 0 12px}.muted,header p{color:var(--muted)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;margin:0 0 16px}
-.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-bottom:16px}
-.metric{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
-.metric span{display:block;color:var(--muted);font-size:13px}.metric strong{display:block;font-size:25px;font-weight:600;margin-top:5px}
-label{display:block;margin:14px 0;color:var(--text);font-weight:500}
-input,textarea,select{display:block;width:100%;margin-top:6px;padding:9px 11px;border:1px solid #44494d;border-radius:7px;background:#181a1c;color:var(--text);font:inherit}
-input[type=checkbox]{display:inline;width:auto;margin:0 8px 0 0}
-textarea{resize:vertical}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.action{background:#b9d9f3;color:#14202a;border:0;border-radius:7px;padding:9px 15px;font:600 14px system-ui;cursor:pointer}
+body{margin:0;background:var(--side);color:var(--text);font:14px/1.45 Inter,system-ui,-apple-system,sans-serif}
+button,input,textarea,select{font:inherit}
+button{cursor:pointer}
+.shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
+aside{padding:16px 10px;display:flex;flex-direction:column;gap:12px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{display:flex;align-items:center;gap:9px;padding:2px 8px 8px;font-weight:600;font-size:15px}
+.brand img{width:29px;height:29px;object-fit:contain}
+.search{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;color:var(--muted);background:var(--hover);border:1px solid transparent;border-radius:8px;text-align:left}
+.search kbd{margin-left:auto;font:11px system-ui;color:var(--muted)}
+nav{display:grid;gap:2px;border-top:1px solid var(--line);padding-top:8px}
+.group{font-size:11px;color:var(--muted);padding:12px 10px 4px;font-weight:600}
+nav button,.tab{display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;color:var(--text);border-radius:7px;padding:8px 10px;font:inherit}
+nav button:hover,nav button[aria-current="page"]{background:var(--hover)}
+nav svg,.search svg,.tab svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:13px 8px;display:flex;align-items:center;gap:10px}
+.avatar{width:31px;height:31px;border-radius:50%;display:grid;place-items:center;background:#34383a;color:#d8dadd;font-size:12px;font-weight:600}
+.sidefoot small{display:block;color:var(--muted);font-size:12px}
+.workspace{margin:12px 12px 12px 0;min-width:0;min-height:calc(100vh - 24px);border:1px solid var(--line);border-radius:15px;background:var(--panel);overflow:hidden}
+.tabs{display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);min-height:54px}
+.tab{position:relative;border-radius:0;color:var(--muted);height:53px;padding:0 10px}
+.tab[aria-selected="true"]{color:var(--text)}
+.tab[aria-selected="true"]:after{position:absolute;content:"";height:2px;background:var(--accent);bottom:0;left:0;right:0}
+main{max-width:1100px;padding:28px clamp(16px,2.5vw,38px) 48px}
+header{margin-bottom:24px}
+h1{font-size:19px;letter-spacing:-.025em;line-height:1.3;margin:0 0 4px;font-weight:600}
+h2{font-size:15px;margin:0 0 10px;font-weight:600}
+p{margin:0 0 8px}.muted,header p{color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin:0 0 16px}
+form .card{padding:0;overflow:hidden}
+form .card h2{padding:15px 16px;margin:0;border-bottom:1px solid var(--line)}
+form .card>p{padding:12px 16px 0;margin:0}
+label{display:block;color:var(--text);font-weight:500}
+form .card>label, #channels>label{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,44%);align-items:center;gap:14px;padding:13px 16px;border-bottom:1px solid var(--line)}
+input,textarea,select{min-width:0;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#1b1d1e;color:var(--text)}
+textarea{resize:vertical}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.action{background:#e8e8e8;color:#181a1b;border:0;border-radius:8px;padding:9px 15px;font-weight:600}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-bottom:16px}
+.metric{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:15px}
+.metric span{display:block;color:var(--muted);font-size:12px}.metric strong{display:block;font-size:24px;font-weight:600;margin-top:6px}
 [hidden]{display:none!important}
 #message{color:var(--muted);min-height:1.5em;margin-top:12px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:13px}
-@media(max-width:720px){.shell{grid-template-columns:1fr}aside{height:auto;position:static;padding:12px;gap:12px;border-right:0;border-bottom:1px solid var(--line)}nav{display:flex;flex-wrap:wrap}nav button{width:auto}.group,.sidefoot{display:none}main{padding:22px 16px}}
+dialog{background:var(--side);color:var(--text);border:1px solid var(--line);border-radius:14px;width:min(420px,92vw);padding:14px;box-shadow:0 16px 50px #0008}
+dialog::backdrop{background:#0008}
+#searchResults{display:grid;gap:3px;margin-top:8px}
+#searchResults button{background:transparent;border:0;color:var(--text);text-align:left;padding:8px;border-radius:6px}
+#searchResults button:hover,#searchResults button:focus{background:var(--hover)}
+@media(max-width:720px){.shell{grid-template-columns:1fr}aside{height:auto;position:static;padding:12px;gap:8px}nav{display:flex;flex-wrap:wrap}nav button{width:auto}.group,.sidefoot{display:none}.workspace{margin:0 8px 8px}main{padding:20px 14px}form .card>label,#channels>label{grid-template-columns:1fr;gap:6px}}
 </style></head><body>
 <div class="shell">
 <aside aria-label="Navegação do painel">
 <div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
+<button class="search" id="openSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>Buscar <kbd>Ctrl K</kbd></button>
 <nav>
 <div class="group">Monitoramento</div>
 <button data-page="overview" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Visão geral</button>
@@ -51,8 +71,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:13p
 <button data-page="repositoriesPage"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>Repositórios</button>
 <button data-page="policy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM8 12l3 3 5-6"/></svg>Regras e limites</button>
 </nav>
-<div class="sidefoot">Painel local · <span id="version">Vectora Bot</span></div>
+<div class="sidefoot"><div class="avatar">VB</div><div>Vectora Bot<small>Local · <span id="version">instância</span></small></div></div>
 </aside>
+<div class="workspace">
+<div class="tabs" role="tablist" aria-label="Área do painel">
+<button class="tab" data-tab="overview" role="tab" aria-selected="true">Visão geral</button>
+<button class="tab" data-tab="settings" role="tab" aria-selected="false">Configurações</button>
+</div>
 <main>
 <header><h1 id="title">Visão geral</h1><p id="subtitle">Acompanhe a atividade do seu Bot.</p></header>
 <section data-view="overview">
@@ -86,7 +111,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:13p
 <button class="action" id="save" type="submit" hidden>Salvar alterações</button>
 </form>
 <p id="message" role="status"></p>
-</main></div>
+</main></div></div>
+<dialog id="searchDialog"><input id="searchInput" placeholder="Buscar página…" aria-label="Buscar página"><div id="searchResults"></div></dialog>
 <script>
 let csrf="", config=null, page="overview";
 const $=id=>document.getElementById(id);
@@ -105,9 +131,25 @@ function navigate(next){
  document.querySelectorAll("[data-page]").forEach(el=>{
   if(el.dataset.page===next)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");
  });
+ document.querySelectorAll("[data-tab]").forEach(el=>el.setAttribute("aria-selected",String(el.dataset.tab===(next==="overview"?"overview":"settings"))));
  $("save").hidden=next==="overview";$("message").textContent="";
 }
 document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
+document.querySelectorAll("[data-tab]").forEach(el=>el.onclick=()=>navigate(el.dataset.tab==="overview"?"overview":"persona"));
+const dialog=$("searchDialog");
+function searchPages(){
+ const q=$("searchInput").value.toLocaleLowerCase("pt-BR").trim();
+ $("searchResults").replaceChildren();
+ for(const [key,[title]] of Object.entries(pages)){
+  if(!title.toLocaleLowerCase("pt-BR").includes(q))continue;
+  const button=document.createElement("button");button.textContent=title;
+  button.onclick=()=>{navigate(key);dialog.close()};$("searchResults").append(button);
+ }
+}
+function openSearch(){ $("searchInput").value="";searchPages();dialog.showModal();$("searchInput").focus() }
+$("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!dialog.open)openSearch()}});
+
 async function api(path,options={}){
  const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});
  const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data;
