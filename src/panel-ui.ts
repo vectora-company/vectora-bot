@@ -1,0 +1,162 @@
+/** Interface local do painel de controle. */
+export const PANEL_HTML = String.raw`<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vectora Bot — painel de controle</title>
+<link rel="icon" href="/assets/favicon.ico">
+<style>
+:root{color-scheme:dark;--bg:#141617;--side:#1b1d1f;--surface:#202325;--line:#34383b;--text:#e7e9ea;--muted:#a2a8ad;--accent:#8ec5f5;--active:#30383e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,sans-serif}
+.shell{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+aside{background:var(--side);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:24px;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px;font-weight:650;font-size:17px;letter-spacing:-.03em}
+.brand img{width:32px;height:32px;object-fit:contain}
+nav{display:grid;gap:4px}
+.group{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);padding:10px 10px 5px;font-weight:600}
+nav button{display:flex;align-items:center;gap:11px;text-align:left;width:100%;border:0;background:transparent;color:var(--muted);border-radius:7px;padding:9px 10px;font:inherit;cursor:pointer}
+nav button:hover,nav button[aria-current="page"]{background:var(--active);color:var(--text)}
+nav button[aria-current="page"]{font-weight:600}
+nav svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sidefoot{margin-top:auto;padding:12px 10px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+main{width:100%;max-width:1100px;padding:36px clamp(20px,4vw,64px) 60px}
+header{margin-bottom:26px}
+h1{font-size:28px;letter-spacing:-.04em;line-height:1.2;margin:0 0 6px;font-weight:650}
+h2{font-size:17px;margin:0 0 12px;font-weight:600}
+p{margin:0 0 12px}.muted,header p{color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;margin:0 0 16px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-bottom:16px}
+.metric{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.metric span{display:block;color:var(--muted);font-size:13px}.metric strong{display:block;font-size:25px;font-weight:600;margin-top:5px}
+label{display:block;margin:14px 0;color:var(--text);font-weight:500}
+input,textarea,select{display:block;width:100%;margin-top:6px;padding:9px 11px;border:1px solid #44494d;border-radius:7px;background:#181a1c;color:var(--text);font:inherit}
+input[type=checkbox]{display:inline;width:auto;margin:0 8px 0 0}
+textarea{resize:vertical}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.action{background:#b9d9f3;color:#14202a;border:0;border-radius:7px;padding:9px 15px;font:600 14px system-ui;cursor:pointer}
+[hidden]{display:none!important}
+#message{color:var(--muted);min-height:1.5em;margin-top:12px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:13px}
+@media(max-width:720px){.shell{grid-template-columns:1fr}aside{height:auto;position:static;padding:12px;gap:12px;border-right:0;border-bottom:1px solid var(--line)}nav{display:flex;flex-wrap:wrap}nav button{width:auto}.group,.sidefoot{display:none}main{padding:22px 16px}}
+</style></head><body>
+<div class="shell">
+<aside aria-label="Navegação do painel">
+<div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
+<nav>
+<div class="group">Monitoramento</div>
+<button data-page="overview" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Visão geral</button>
+<div class="group">Configuração</div>
+<button data-page="persona"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Persona</button>
+<button data-page="provider"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>Modelos</button>
+<button data-page="channelsPage"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></svg>Canais</button>
+<button data-page="repositoriesPage"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>Repositórios</button>
+<button data-page="policy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM8 12l3 3 5-6"/></svg>Regras e limites</button>
+</nav>
+<div class="sidefoot">Painel local · <span id="version">Vectora Bot</span></div>
+</aside>
+<main>
+<header><h1 id="title">Visão geral</h1><p id="subtitle">Acompanhe a atividade do seu Bot.</p></header>
+<section data-view="overview">
+<div class="metrics">
+<div class="metric"><span>Sessões</span><strong id="sessions">—</strong></div>
+<div class="metric"><span>Reviews na fila</span><strong id="queued">—</strong></div>
+<div class="metric"><span>Entregas pendentes</span><strong id="undelivered">—</strong></div>
+<div class="metric"><span>Tokens nas últimas 24 h</span><strong id="usage">—</strong></div>
+</div>
+<div class="card"><h2>Atividade por canal</h2><div id="channelStatus" class="muted">Carregando…</div></div>
+<div class="card"><h2>Turnos</h2><div id="turnStatus" class="muted">Carregando…</div></div>
+</section>
+<form id="settings">
+<section class="card" data-view="persona" hidden><h2>Persona</h2>
+<label>Nome <input id="personaName"></label>
+<label>Instruções <textarea id="personaInstructions" rows="7"></textarea></label>
+<label>Idioma <input id="language"></label></section>
+<section class="card" data-view="provider" hidden><h2>Modelo de linguagem</h2>
+<label>URL do provider <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
+<label>Modelo <input id="providerModel"></label>
+<p class="muted">Credenciais permanecem no ambiente do operador.</p></section>
+<section class="card" data-view="channelsPage" hidden><h2>Canais</h2>
+<p class="muted">Alterar a ativação de um canal exige reiniciar seu processo.</p><div id="channels"></div></section>
+<section class="card" data-view="repositoriesPage" hidden><h2>Repositórios</h2>
+<label>Modo <select id="repositoriesMode"><option value="all">Todos da instalação</option><option value="selected">Selecionados</option></select></label>
+<label>Repositórios, um por linha <textarea id="repositories" rows="6"></textarea></label></section>
+<section class="card" data-view="policy" hidden><h2>Regras e limites</h2>
+<label>Regras globais <textarea id="rules" rows="6"></textarea></label>
+<label>Tokens por dia <input id="tokensPerDay" type="number" min="1" placeholder="Sem teto"></label>
+<label>Tokens por usuário por dia <input id="tokensPerDayPerUser" type="number" min="1"></label></section>
+<button class="action" id="save" type="submit" hidden>Salvar alterações</button>
+</form>
+<p id="message" role="status"></p>
+</main></div>
+<script>
+let csrf="", config=null, page="overview";
+const $=id=>document.getElementById(id);
+const pages={
+ overview:["Visão geral","Acompanhe a atividade do seu Bot."],
+ persona:["Persona","Defina o comportamento e o idioma do agente."],
+ provider:["Modelos","Configure o modelo usado pela Engine."],
+ channelsPage:["Canais","Gerencie os canais disponíveis."],
+ repositoriesPage:["Repositórios","Defina os repositórios autorizados."],
+ policy:["Regras e limites","Configure regras e orçamento de tokens."]
+};
+function navigate(next){
+ if(!pages[next])return;
+ page=next;$("title").textContent=pages[next][0];$("subtitle").textContent=pages[next][1];
+ document.querySelectorAll("[data-view]").forEach(el=>el.hidden=el.dataset.view!==next);
+ document.querySelectorAll("[data-page]").forEach(el=>{
+  if(el.dataset.page===next)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");
+ });
+ $("save").hidden=next==="overview";$("message").textContent="";
+}
+document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
+async function api(path,options={}){
+ const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});
+ const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data;
+}
+function lines(value){return value.split("\n").map(x=>x.trim()).filter(Boolean)}
+function fill(){
+ $("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;
+ $("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";
+ $("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;
+ $("repositories").value=config.repositories.names.join("\n");$("rules").value=config.rules;
+ $("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";
+ $("channels").replaceChildren();
+ for(const [name,settings] of Object.entries(config.channels)){
+  const label=document.createElement("label"),check=document.createElement("input");
+  check.type="checkbox";check.checked=settings.enabled;check.dataset.channel=name;
+  label.append(check,document.createTextNode(name+" habilitado"));$("channels").append(label);
+  const allowed=document.createElement("label"),area=document.createElement("textarea");
+  allowed.textContent="Usuários permitidos em "+name+" (um por linha)";area.rows=3;
+  area.dataset.allowed=name;area.value=settings.allowedUsers.join("\n");allowed.append(area);$("channels").append(allowed);
+ }
+}
+function summary(el,rows,empty){
+ el.replaceChildren();if(!rows.length){el.textContent=empty;return}
+ for(const text of rows){const p=document.createElement("p");p.textContent=text;el.append(p)}
+}
+async function connect(){
+ try{
+  const r=await api("/api/session");csrf=r.csrf;
+  const s=await api("/api/status");$("version").textContent=s.version;
+  $("sessions").textContent=s.sessions;$("queued").textContent=s.queuedReviews;
+  $("undelivered").textContent=s.undelivered;$("usage").textContent=s.usage.totalTokens;
+  summary($("channelStatus"),s.channels.map(c=>c.channel+" · "+c.sessions+" sessões · "+c.pendingApprovals+" aprovações"),"Nenhuma atividade registrada.");
+  summary($("turnStatus"),Object.entries(s.turns).map(([k,v])=>k+" · "+v),"Nenhum turno registrado.");
+  config=await api("/api/config");fill();
+ }catch(e){$("message").textContent="Falha ao conectar: "+e.message}
+}
+$("settings").onsubmit=async e=>{
+ e.preventDefault();if(!config)return;
+ try{
+  const next=structuredClone(config);
+  next.persona={name:$("personaName").value,instructions:$("personaInstructions").value};
+  next.provider={...next.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};
+  next.language=$("language").value;next.repositories={mode:$("repositoriesMode").value,names:lines($("repositories").value)};
+  next.rules=$("rules").value;next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
+  document.querySelectorAll("[data-channel]").forEach(el=>next.channels[el.dataset.channel].enabled=el.checked);
+  document.querySelectorAll("[data-allowed]").forEach(el=>next.channels[el.dataset.allowed].allowedUsers=lines(el.value));
+  const saved=await api("/api/config",{method:"PUT",body:JSON.stringify(next)});
+  config=saved;fill();$("message").textContent=saved.notice||"Configuração salva.";
+ }catch(e){$("message").textContent="Falha ao salvar: "+e.message}
+};
+navigate("overview");connect();
+</script></body></html>`;
