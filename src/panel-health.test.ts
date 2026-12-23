@@ -16,9 +16,13 @@ describe("panel health", () => {
       expect(readPanelHealth(store, Date.now() + HEALTH_TTL + 1000).channels
         .find(c => c.channel === "telegram")?.connection).toBe("unknown");
       expect(current.engine.state).toBe("running");
-      expect(current.queue).toEqual({ size: 0, oldestAt: null });
+      expect(current.queue).toMatchObject({ size: 0, oldestAt: null, ageMs: null });
+      expect(current.channels.find(c => c.channel === "telegram")?.collection)
+        .toMatchObject({ state: "fresh", source: "channel_heartbeat" });
+      expect(current.channels.find(c => c.channel === "slack")?.collection.state).toBe("missing");
       store.enqueueOutbox("session", "turn", "response");
-      expect(readPanelHealth(store, Date.now()).queue).toMatchObject({ size: 1, oldestAt: expect.any(Number) });
+      expect(readPanelHealth(store, Date.now()).queue).toMatchObject(
+        { size: 1, oldestAt: expect.any(Number), ageMs: expect.any(Number), unknownTimestamp: false });
     } finally { reporter.stop(); store.close(); }
   });
 });

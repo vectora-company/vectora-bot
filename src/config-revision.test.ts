@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -50,5 +50,14 @@ describe("configuration transactions", () => {
         proposed: { exists: true, value: "regra B" } }] };
     await Promise.all([a, b].map(p => run("bun", ["-e", script, path, JSON.stringify(p)])));
     expect(loadBotConfig(path)).toMatchObject({ persona: { name: "processo A" }, rules: "regra B" });
+  });
+  it("leaves the previous document intact when the write fails and after restart", () => {
+    const path = file();
+    applyConfigPatch(path, patch("antes"));
+    expect(loadBotConfig(path).persona.name).toBe("antes");
+    const blocked = join(path + "-blocked", "config.json");
+    writeFileSync(path + "-blocked", "arquivo no lugar do diretório");
+    expect(() => applyConfigPatch(blocked, patch("depois"))).toThrow();
+    expect(loadBotConfig(path).persona.name).toBe("antes");
   });
 });

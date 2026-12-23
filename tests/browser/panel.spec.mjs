@@ -85,3 +85,69 @@ test("locale changes preserve drafts and keyboard search reaches sections", asyn
   await page.locator("#searchResults button").first().click();
   await expect(page.locator('[data-view="storagePage"]')).toBeVisible();
 });
+
+test("edit during a delayed save survives the late response", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openPanel(page);
+  await page.locator('aside [data-page="persona"]').click();
+  await page.locator("#personaName").fill("Primeiro");
+  let release;
+  const gate = new Promise(r => release = r);
+  await page.route("**/api/config", async route => {
+    if (route.request().method() === "PATCH") await gate;
+    await route.continue();
+  });
+  await page.locator("#save").click();
+  await page.locator("#personaName").fill("Editado durante");
+  release();
+  await expect(page.locator("#personaName")).toHaveValue("Editado durante");
+  await expect(page.locator("#saveBar")).toBeVisible();
+});
+
+test("contrast, 200% zoom and internal overflow across sections", async ({ page }) => {
+  await openPanel(page);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(t => localStorage.setItem("vectora-panel-theme", t), theme);
+    await page.reload();
+    await expect(page.locator("#sessions")).not.toHaveText("—");
+    const ratios = await page.evaluate(() => {
+      const lum = c => {
+        const [r, g, b] = c.match(/\d+/g).slice(0, 3).map(v => {
+          const x = Number(v) / 255;
+          return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => {
+        const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+        return (x + 0.05) / (y + 0.05);
+      };
+      const body = getComputedStyle(document.body);
+      const muted = document.querySelector(".muted");
+      const mutedStyle = muted ? getComputedStyle(muted) : body;
+      return [ratio(body.color, body.backgroundColor),
+        ratio(mutedStyle.color, body.backgroundColor)];
+    });
+    for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+  }
+  // Zoom de 200% numa janela de 1280 equivale a 640 CSS px de largura útil.
+  await page.setViewportSize({ width: 640, height: 400 });
+  for (const lang of ["pt", "en", "es"]) {
+    await page.evaluate(l => localStorage.setItem("vectora-panel-locale", l), lang);
+    await page.reload();
+    await expect(page.locator("#sessions")).not.toHaveText("—");
+    const overflow = await page.evaluate(() => {
+      const bad = [];
+      document.querySelectorAll("[data-view]").forEach(view => {
+        const wasHidden = view.hidden;
+        view.hidden = false;
+        if (view.scrollWidth > view.clientWidth + 1) bad.push(view.dataset.view);
+        view.hidden = wasHidden;
+      });
+      return { bad, doc: document.documentElement.scrollWidth };
+    });
+    expect(overflow.bad).toEqual([]);
+    expect(overflow.doc).toBeLessThanOrEqual(640);
+  }
+  await page.keyboard.press("Escape");
+});

@@ -1,6 +1,6 @@
 // Browser code is embedded as ASCII so Bun and Node preserve its escapes identically.
 export const PANEL_CLIENT = String.raw`
-let csrf="", snapshot=null, revisions={}, page="overview", account=null, integrations=[];
+let csrf="", identity="", snapshot=null, revisions={}, page="overview", account=null, integrations=[];
 const $=id=>document.getElementById(id);
 const units={
  persona:["persona"], models:["provider","embeddings","transcription"], channels:["channels"],
@@ -45,6 +45,16 @@ function draft(unit){
 }
 function pending(unit){const d=drafts[unit];return !!d&&(!!Object.keys(invalid[unit]||{}).length||unitChanges(unit,d.base,d.value).length>0)}
 function notice(text){$("message").textContent=text}
+function adoptIdentity(next,nextCsrf){
+ if(nextCsrf)csrf=nextCsrf;
+ if(!next||next===identity)return;
+ const had=Object.keys(drafts).some(pending);
+ identity=next;
+ if(had||snapshot){Object.keys(drafts).forEach(k=>delete drafts[k]);
+  Object.keys(invalid).forEach(k=>delete invalid[k]);
+  document.querySelectorAll('input[type="password"]').forEach(el=>el.value="");
+  if(snapshot)fillPage();updateBar()}
+}
 function updateBar(){
  const unit=pageUnit[page];
  $("saveBar").hidden=!unit||!pending(unit);
@@ -85,7 +95,7 @@ const menu=$("instanceMenu"),toggle=$("instanceToggle");
 function closeMenu(){menu.hidden=true;toggle.setAttribute("aria-expanded","false")}
 toggle.onclick=()=>{menu.hidden=!menu.hidden;toggle.setAttribute("aria-expanded",String(!menu.hidden))};
 document.addEventListener("click",e=>{if(!menu.contains(e.target)&&!toggle.contains(e.target))closeMenu()});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!menu.hidden){closeMenu();toggle.focus()}});
 $("preferences").onclick=()=>{closeMenu();navigate("generalPage")};
 $("signOut").onclick=async()=>{
  if(Object.keys(drafts).some(pending)&&!confirm(labels.discard_question))return;
@@ -109,7 +119,9 @@ function searchPages(){
   $("searchResults").append(b);
  }
 }
-function openSearch(){$("searchInput").value="";searchPages();dialog.showModal();$("searchInput").focus()}
+let searchReturn=null;
+function openSearch(){searchReturn=document.activeElement;$("searchInput").value="";searchPages();dialog.showModal();$("searchInput").focus()}
+dialog.addEventListener("close",()=>{if(searchReturn?.focus)searchReturn.focus()});
 $("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&innerWidth>768){
  e.preventDefault();if(!dialog.open)openSearch();
@@ -287,19 +299,20 @@ function renderHealth(health){
   disconnected:labels.disconnected,unknown:labels.unknown,running:labels.running,unavailable:labels.disconnected};
  const date=n=>n?new Date(n).toLocaleString(document.documentElement.lang):labels.unknown;
  const rows=health.channels.map(c=>c.channel+" / "+labels.process+": "+names[c.process]+" / "+names[c.connection]+" / "+date(c.measuredAt));
- rows.push(labels.queue_age+": "+(health.queue.size===0?labels.no_items:date(health.queue.oldestAt)));
+ rows.push(labels.queue_age+": "+(health.queue.size===0?labels.no_items:health.queue.ageMs==null?labels.unknown:Math.round(health.queue.ageMs/1000)+"s"));
  rows.push("Engine: "+(names[health.engine.state]||labels.unknown));
  rows.push(labels.last_turn+": "+date(health.lastCompletedTurnStartedAt));
  rows.push(labels.last_read+": "+date(health.measuredAt));
  summary(box,rows,labels.unknown);
 }
-async function refreshHealth(){try{const s=await api("/api/status");renderHealth(s.health)}catch{
+async function refreshHealth(){try{const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
+  const s=await api("/api/status");renderHealth(s.health)}catch{
   $("healthStatus").textContent=labels.unknown;
 }}
 setInterval(()=>{if(csrf)refreshHealth()},10000);
 async function connect(){
  try{
-  const session=await api("/api/session");csrf=session.csrf;
+  const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
   const data=await api("/api/config");snapshot=data.config;revisions=data.revisions;
   const s=await api("/api/status");renderHealth(s.health);$("version").textContent=s.version;
   $("sessions").textContent=s.sessions;$("queued").textContent=s.queuedReviews;
@@ -348,6 +361,7 @@ $("accountConnect").onclick=async()=>{
  try{
   account=await api("/api/account/login",{method:"POST",body:JSON.stringify({
    email:$("accountEmail").value,password:$("accountPassword").value})});
+  adoptIdentity(account.identity,account.csrf);
   $("accountPassword").value="";await loadAccount();navigate("integrationsPage");loadIntegrations();
  }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
 };

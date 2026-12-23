@@ -32,14 +32,19 @@ export function readPanelHealth(store: SessionStore, now: number) {
     const row = rows.find(r => r.channel === channel);
     const fresh = !!row && now - row.measured_at <= HEALTH_TTL;
     return { channel, process: fresh ? "running" : "unknown",
-      connection: fresh ? row.state : "unknown", measuredAt: row?.measured_at ?? null, ttl: HEALTH_TTL };
+      connection: fresh ? row.state : "unknown", measuredAt: row?.measured_at ?? null, ttl: HEALTH_TTL,
+      collection: { state: !row ? "missing" : fresh ? "fresh" : "stale",
+        source: "channel_heartbeat", measuredAt: row?.measured_at ?? null, ttl: HEALTH_TTL } };
   });
   const queue = store.db.prepare(`SELECT count(*) AS n, min(created_at) AS oldest,
     sum(CASE WHEN created_at IS NULL THEN 1 ELSE 0 END) AS unknown
     FROM host_outbox WHERE delivered=0`).get();
   const last = store.db.prepare("SELECT max(created_at) AS at FROM host_turns WHERE status='completed'").get();
-  return { channels, queue: { size: Number(queue?.n ?? 0),
-    oldestAt: Number(queue?.unknown ?? 0) ? null : queue?.oldest ?? null },
+  const oldestAt = Number(queue?.unknown ?? 0) ? null : queue?.oldest ?? null;
+  return { channels, queue: { size: Number(queue?.n ?? 0), oldestAt,
+    ageMs: oldestAt === null ? null : Math.max(0, now - Number(oldestAt)),
+    unknownTimestamp: Number(queue?.unknown ?? 0) > 0,
+    collection: { state: "fresh", source: "host_outbox", measuredAt: now, ttl: HEALTH_TTL } },
     lastCompletedTurnStartedAt: last?.at ?? null, measuredAt: now,
     engine: { state: rows.some(r => now - r.measured_at <= HEALTH_TTL && r.engine_state === "running")
       ? "running" : rows.some(r => now - r.measured_at <= HEALTH_TTL && r.engine_state === "unavailable")

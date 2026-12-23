@@ -20,16 +20,24 @@ em `owner` e confirme que não há escritor ativo antes de removê-lo.
 
 ## Identidade e observabilidade
 
-O operador local usa uma sessão de painel. O token compartilhado de API
-representa um único principal administrativo e não identifica pessoas distintas.
-Fluxos OAuth ficam vinculados à sessão iniciadora e são descartados se ela
-expirar ou for encerrada. Fluxos em memória precisam ser reiniciados após
-reinício do painel. A conta Vectora conectada à instância não substitui a
-autorização da sessão do painel.
+O operador local tem identidade estável persistida em arquivo 0600 ao lado das
+credenciais, sem expor token nem CSRF. Conectar ou desconectar a conta Vectora
+muda a identidade da sessão; rascunhos e campos de senha da aba são descartados
+na troca, inclusive quando ela acontece em outra aba e é detectada na leitura
+periódica de sessão. O token compartilhado de API representa um único principal
+administrativo e não identifica pessoas distintas.
 
-Os canais publicam conexão e heartbeat no SQLite compartilhado. Após 30 s sem
-medição, o painel mostra estado desconhecido. A idade da fila depende de
-timestamps disponíveis; itens anteriores à migração podem não tê-los. O painel
+Fluxos OAuth ficam vinculados à identidade iniciadora e persistidos em arquivo
+0600 com estado, provedor, expiração e verificador. Após reinício do painel,
+fluxos pendentes dentro da validade retomam a consulta ao broker; expirados
+viram `expired`, cancelamento é persistido e só a mesma identidade consulta ou
+cancela. Outra conta não conclui nem enxerga o fluxo.
+
+Os canais publicam conexão e heartbeat no SQLite compartilhado. Cada indicador
+declara fonte, instante, TTL e estado de coleta (`fresh`, `stale` ou `missing`).
+Após 30 s sem medição, o painel mostra estado desconhecido. A fila declara
+tamanho, item mais antigo, idade em milissegundos e se há timestamp desconhecido;
+fila vazia não tem idade. O painel
 não presume que a presença de credenciais prove validade no provedor. A resposta
 do binding nativo é medida pelo contrato da Engine. A disponibilidade do
 provedor de modelo permanece desconhecida sem sondagem específica.
@@ -41,5 +49,7 @@ têm preferências independentes. Rascunhos ficam apenas na memória da aba.
 
 Execute `bun run check` e `bun run test:browser`. Para preparar o navegador,
 execute `bunx playwright install chromium --only-shell`. A suíte automatiza
-larguras, idiomas, temas, navegação e conflito entre sessões. Teclado virtual,
-leitor de tela e acesso Tailscale exigem verificação no ambiente real.
+larguras, idiomas, temas, navegação, conflito entre sessões, edição durante
+request com resposta atrasada, contraste medido nos dois temas, zoom de 200%
+e overflow interno de cada seção. Teclado virtual, leitor de tela e acesso
+Tailscale no aparelho real exigem verificação manual registrada no PR.

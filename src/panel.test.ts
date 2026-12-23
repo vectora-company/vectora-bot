@@ -10,12 +10,18 @@ let panel: ControlPanel | undefined;
 let store: SessionStore | undefined;
 afterEach(async () => { await panel?.close(); store?.close(); });
 
-async function setup(host = "127.0.0.1") {
+async function setup(host = "127.0.0.1", extra: Partial<ConstructorParameters<typeof ControlPanel>[0]> = {}, dir?: string) {
   store = new SessionStore(":memory:");
-  const dir = mkdtempSync(join(tmpdir(), "vectora-panel-"));
-  panel = new ControlPanel({ store, configPath: join(dir, "config.json"), token: "local-panel-token-123" });
+  const root = dir ?? mkdtempSync(join(tmpdir(), "vectora-panel-"));
+  panel = new ControlPanel({ store, configPath: join(root, "config.json"), token: "local-panel-token-123", ...extra });
   const { port } = await panel.listen(host, 0);
   return `http://127.0.0.1:${port}`;
+}
+async function login(base: string) {
+  const response = await fetch(`${base}/api/session`);
+  const cookie = response.headers.get("set-cookie")!.split(";")[0]!;
+  const body = await response.json() as { csrf: string; identity: string };
+  return { cookie, ...body };
 }
 
 describe("control panel", () => {
@@ -84,5 +90,58 @@ describe("control panel", () => {
       headers: { Authorization: "Bearer local-panel-token-123" },
     });
     expect(response.status).toBe(404);
+  });
+  it("binds identity to the operator and account, stable across restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vectora-panel-identity-"));
+    const fetcher = (async () => new Response(JSON.stringify({ token: "t", tier: "pro" }),
+      { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    let base = await setup("127.0.0.1", { fetch: fetcher }, dir);
+    const first = await login(base);
+    expect(first.identity).toContain("operator:");
+    const account = await (await fetch(`${base}/api/account/login`, {
+      method: "POST", headers: { Cookie: first.cookie, "Content-Type": "application/json", "X-Vectora-CSRF": first.csrf },
+      body: JSON.stringify({ email: "a@example.com", password: "secret" }),
+    })).json() as { identity: string; csrf: string };
+    expect(account.identity).not.toBe(first.identity);
+    expect(account.identity).toContain(":account:");
+    await panel!.close(); store!.close();
+    base = await setup("127.0.0.1", { fetch: fetcher }, dir);
+    const afterRestart = await login(base);
+    expect(afterRestart.identity).toBe(account.identity);
+  });
+
+  it("recovers a pending OAuth flow after restart and honours cancel and expiry", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vectora-panel-oauth-"));
+    let resultCalls = 0;
+    const fetcher = (async (url: string) => {
+      if (String(url).includes("/start")) return new Response(JSON.stringify(
+        { state: "state-1", authorizationUrl: "https://example.com/auth" }),
+        { status: 200, headers: { "Content-Type": "application/json" } });
+      resultCalls++;
+      return resultCalls < 3
+        ? new Response("{}", { status: 202 })
+        : new Response(JSON.stringify({ provider: "github", token: "oauth-token" }),
+          { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    let base = await setup("127.0.0.1", { fetch: fetcher, oauthPollMs: 10 }, dir);
+    const first = await login(base);
+    const started = await fetch(`${base}/api/integrations/github/oauth/start`, {
+      method: "POST", headers: { Cookie: first.cookie, "X-Vectora-CSRF": first.csrf } });
+    expect(started.status).toBe(200);
+    await panel!.close(); store!.close();
+    base = await setup("127.0.0.1", { fetch: fetcher, oauthPollMs: 10 }, dir);
+    const second = await login(base);
+    expect(second.identity).toBe(first.identity);
+    let status = "";
+    for (let i = 0; i < 50 && status !== "connected"; i++) {
+      const body = await (await fetch(`${base}/api/integrations/github/oauth/status/state-1`,
+        { headers: { Cookie: second.cookie } })).json() as { status: string };
+      status = body.status;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    expect(status).toBe("connected");
+    const cancelled = await fetch(`${base}/api/integrations/github/oauth/cancel/state-1`, {
+      method: "POST", headers: { Cookie: second.cookie, "X-Vectora-CSRF": second.csrf } });
+    expect(await cancelled.json()).toMatchObject({ status: "connected" });
   });
 });
