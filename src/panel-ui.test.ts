@@ -1,8 +1,17 @@
 import { Script } from "node:vm";
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { PANEL_HTML, panelLocale, renderPanel } from "./panel-ui.js";
 
 describe("panel interface", () => {
+  it("renders literal Unicode correctly in Bun", () => {
+    const html = execFileSync("bun", ["-e",
+      'import {renderPanel} from "./src/panel-ui.ts"; process.stdout.write(renderPanel("pt"))',
+    ], { encoding: "utf8" });
+    for (const text of ["Português", "Español", "⚙", "⌃", "·"]) expect(html).toContain(text);
+    expect(html).not.toContain(String.fromCharCode(92) + "u00");
+    expect(() => new Script(html.match(/<script>([\s\S]*?)<\/script>/)![1]!)).not.toThrow();
+  });
   it("provides navigation to every settings view without a banner or token fields", () => {
     for (const page of ["overview", "persona", "provider", "channelsPage", "repositoriesPage", "policy"]) {
       expect(PANEL_HTML).toContain(`data-page="${page}"`);

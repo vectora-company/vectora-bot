@@ -10,7 +10,7 @@ export function renderPanel(locale: Locale): string {
   const t = (key: keyof typeof m) => m[key]({}, { locale });
   const labels = Object.fromEntries(Object.keys(m).map((key) => [key, t(key as keyof typeof m)]));
   const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
-  return String.raw`<!doctype html>
+  return `<!doctype html>
 <html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${t("panel_title")}</title>
@@ -232,12 +232,12 @@ async function api(path,options={}){
  const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});
  const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data;
 }
-function lines(value){return value.split("\n").map(x=>x.trim()).filter(Boolean)}
+function lines(value){return value.split("\\n").map(x=>x.trim()).filter(Boolean)}
 function fill(){
  $("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;
  $("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";
  $("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;
- $("repositories").value=config.repositories.names.join("\n");$("rules").value=config.rules;
+ $("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;
  $("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";
  repoDraft=structuredClone(config.repositoryOverrides||{});
  previousNames=new Set(config.repositories.names.map(x=>x.toLowerCase()));
@@ -249,7 +249,7 @@ function fill(){
   label.append(check,document.createTextNode(name+" · "+(settings.enabled?labels.connected:labels.disabled)));$("channels").append(label);
   const allowed=document.createElement("label"),area=document.createElement("textarea");
   allowed.textContent=labels.allowed_users+" · "+name;area.rows=3;
-  area.dataset.allowed=name;area.value=settings.allowedUsers.join("\n");allowed.append(area);$("channels").append(allowed);
+  area.dataset.allowed=name;area.value=settings.allowedUsers.join("\\n");allowed.append(area);$("channels").append(allowed);
  }
 }
 function renderRepoOverrides(){
