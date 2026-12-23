@@ -173,7 +173,7 @@ test("settings navigation and fields follow Vectora surfaces without a left bord
   await models.click();
   expect(await models.evaluate(el => getComputedStyle(el).boxShadow)).toBe("none");
   expect(await models.evaluate(el => getComputedStyle(el).borderLeftWidth)).toBe("0px");
-  const field = page.locator('label:has(#providerBaseUrl)');
+  const field = page.locator('label[for="providerBaseUrl"]').locator('..');
   const layout = await field.evaluate(el => ({
     display: getComputedStyle(el).display,
     inputTop: el.querySelector("input").getBoundingClientRect().top,
@@ -182,6 +182,8 @@ test("settings navigation and fields follow Vectora surfaces without a left bord
   expect(layout.display).toBe("grid");
   expect(layout.inputTop).toBeGreaterThan(layout.labelTop);
   await expect(page.locator('[data-view="provider"]')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator("#providerBaseUrl")).toHaveAttribute("data-slot", "input");
+  await expect(page.locator('[data-view="provider"] [data-slot="settings-section-header"]')).toHaveCount(3);
 });
 
 test("Vectora settings use searchable navigation and structured model fields", async ({ page }) => {

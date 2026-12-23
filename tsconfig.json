@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2023",
+    "jsx": "react-jsx",
     "lib": ["ES2025", "DOM"],
     "types": ["node"],
     "module": "NodeNext",
@@ -21,5 +22,5 @@
       "@vectora/engine": ["../engine/bindings/typescript/src/index.ts"]
     }
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts", "vitest.config.ts"]
 }

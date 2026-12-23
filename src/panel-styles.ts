@@ -22,19 +22,19 @@ body{margin:0;background:var(--side);color:var(--text);font:14px/1.45 var(--font
 button,input,textarea,select{font:inherit}
 button{cursor:pointer}
 .shell{display:grid;grid-template-columns:224px minmax(0,1fr);height:100dvh;min-height:0;overflow:hidden}
-aside{padding:12px 10px;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:12px;min-height:0;overflow:visible;background:var(--sidebar)}
-.brand{display:flex;align-items:center;gap:9px;padding:2px 8px 8px;font-weight:600;font-size:15px}
+aside{padding:0;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:0;min-height:0;overflow:visible;background:var(--sidebar)}
+.brand{display:flex;align-items:center;gap:9px;padding:12px;font-weight:600;font-size:15px}
 .brand img{width:29px;height:29px;object-fit:contain}
-.search{display:flex;align-items:center;gap:6px;width:100%;min-height:32px;padding:0 8px;color:var(--muted-foreground);background:var(--background);border:1px solid var(--border);border-radius:6px;text-align:left;font-size:12px}
+.search{display:flex;align-items:center;gap:6px;width:calc(100% - 24px);margin:0 12px 12px;min-height:32px;padding:0 8px;color:var(--muted-foreground);background:var(--background);border:1px solid var(--border);border-radius:6px;text-align:left;font-size:12px}
 .search button{display:inline-flex;align-items:center;padding:0;border:0;background:transparent;color:inherit}
 .search input{border:0;background:transparent;min-height:30px;padding:0;font-size:12px;outline:none}
 .search:focus-within{border-color:var(--ring)}
 .search kbd{margin-left:auto;white-space:nowrap;font:10px system-ui;color:var(--muted-foreground)}
-aside nav{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);padding:8px 2px 8px 0;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
+aside nav{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
 aside nav button{flex-shrink:0}
 .group{font-size:10px;color:var(--muted-foreground);padding:12px 10px 4px;font-weight:500;text-transform:uppercase;letter-spacing:.04em}
 nav button,.tab{display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;color:var(--text);border-radius:7px;padding:8px 10px;font:inherit}
-aside nav button{font-size:13px;color:var(--muted-foreground);padding:6px 10px;min-height:32px}
+aside nav button{display:flex;align-items:center;gap:8px;border:0;border-radius:0;background:transparent}
 aside nav button:hover{background:var(--muted);color:var(--foreground)}
 aside nav button[aria-current="page"]{background:var(--muted);color:var(--foreground);font-weight:500}
 nav svg,.search svg,.tab svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -109,11 +109,12 @@ main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter
 #pendingLabel{flex:1}
 @media(min-width:769px) and (max-width:1023px){
  .shell{grid-template-columns:70px minmax(0,1fr)}
- aside{padding:12px 8px}.brand{font-size:0}.brand img{width:30px}
+ aside{padding:0 4px}.brand{font-size:0}.brand img{width:30px}
  aside .group,aside .search kbd,aside .search input,aside .sidefoot small,aside .chevron{display:none}
  aside nav button,aside .search{font-size:0;justify-content:center;min-height:44px}
  aside .search button{min-width:44px;min-height:44px;justify-content:center}
  aside nav button svg,aside .search svg{width:20px;height:20px}
+ aside nav button>span:last-child{display:none} aside nav [data-nav-group]>p{display:none}
  .sidefoot{padding:4px}.instance-menu{left:0}aside nav .nav-icon{font-size:20px}
 }
 @media(max-width:768px){
@@ -140,7 +141,7 @@ main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter
 /* Settings primitives shared by all panel views. */
 .settings-stack{display:flex;flex-direction:column;gap:var(--space-stack)}
 .settings-section,.card{border:1px solid var(--border);border-radius:var(--radius);padding:var(--space-card)}
-.settings-section{background:transparent;display:flex;flex-direction:column;gap:12px}
+.settings-section:not([data-slot="settings-section"]){background:transparent;display:flex;flex-direction:column;gap:12px}
 [data-view="overview"]>.settings-section{margin-top:var(--space-stack)}
 #settings{display:flex;flex-direction:column;gap:var(--space-stack)}
 .settings-section h2{margin:0;line-height:1.4}

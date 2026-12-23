@@ -30,11 +30,27 @@ Slack, Discord), o runtime do host, sessões, aprovações, painel e CLI são
 código próprio sobre os contratos da Engine. O histórico Git preserva a
 importação anterior do bootstrap.
 
+## Componentes do Vectora
+
+Os componentes em `src/vectora-ui/` foram incorporados do frontend do
+Vectora, revisão `f56c949cc482efeb755f22d7ee53576042a420fa`, sob
+AGPL-3.0-only. A origem está indicada nos arquivos. Incluem primitivas de
+settings, Button, Input, Textarea, Card e controle segmentado. Os imports
+locais foram adaptados ao painel e a navegação específica do desktop foi
+omitida. `src/vectora-render.ts` renderiza as primitivas em HTML no servidor;
+os eventos continuam no cliente do painel. `scripts/vectora-ui.css` mapeia
+os tokens semânticos e `bun run ui:build` gera o CSS distribuído em
+`assets/vectora-ui.css`. Ao atualizar as primitivas, revise o diff contra
+a revisão do Vectora e regenere o CSS.
+
 ## Dependências de runtime
 
 | Dependência | Licença | Uso |
 | --- | --- | --- |
 | `@vectora/engine` | AGPL-3.0-only | Binding TypeScript da Vectora Engine, consumido do checkout irmão `../engine` |
+| `react`, `react-dom` | MIT | Renderização das primitivas do Vectora no servidor |
+| `@radix-ui/react-slot` | MIT | Composição de elementos do Button |
+| `class-variance-authority`, `clsx`, `tailwind-merge` | MIT | Variantes e composição de classes do Vectora |
 | `zod` | MIT | Validação de configuração e payloads |
 | `@whiskeysockets/baileys` | MIT | Protocolo do canal WhatsApp direto, sessão do operador |
 

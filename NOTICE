@@ -42,8 +42,14 @@ signal-protocol, remote, api ou apps do bootstrap.
 Dependências de runtime e licenças:
 
 - @vectora/engine — Vectora Engine (checkout irmão ../engine), AGPL-3.0-only.
+- react, react-dom, @radix-ui/react-slot, class-variance-authority,
+  clsx, tailwind-merge — MIT.
 - zod — MIT.
 - @whiskeysockets/baileys — MIT (canal WhatsApp direto).
+
+Componentes de settings e UI adaptados do Vectora (AGPL-3.0-only),
+revisão f56c949cc482efeb755f22d7ee53576042a420fa. Ver
+docs/provenance.md para a origem e adaptações.
 
 Identidade visual provisória (assets/): logo, símbolo, banner e ícones
 vieram de documentation/static/gh-bot/ e não são marca permanente; ver
