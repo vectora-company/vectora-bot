@@ -12,14 +12,15 @@ describe("panel interface", () => {
     expect(html).not.toContain(String.fromCharCode(92) + "u00");
     expect(() => new Script(html.match(/<script>([\s\S]*?)<\/script>/)![1]!)).not.toThrow();
   });
-  it("provides navigation to every settings view without a banner or token fields", () => {
-    for (const page of ["overview", "persona", "provider", "channelsPage", "repositoriesPage", "policy"]) {
+  it("provides navigation to every settings view without a banner, with account login and integrations", () => {
+    for (const page of ["overview", "persona", "provider", "channelsPage", "repositoriesPage", "accountPage", "integrationsPage", "policy"]) {
       expect(PANEL_HTML).toContain(`data-page="${page}"`);
       expect(PANEL_HTML).toContain(`data-view="${page}"`);
     }
     expect(PANEL_HTML).toContain("<aside");
     expect(PANEL_HTML).not.toContain("banner.svg");
-    expect(PANEL_HTML).not.toContain('type="password"');
+    expect(PANEL_HTML).toContain('id="accountPassword"');
+    expect(PANEL_HTML).toContain('id="integrationList"');
   });
 
   it("ships valid browser JavaScript", () => {
