@@ -11,7 +11,7 @@ import { z } from "zod";
  * em memória e uma versão futura desconhecida falha sem tocar no arquivo.
  */
 
-export const BOT_CONFIG_VERSION = 3;
+export const BOT_CONFIG_VERSION = 4;
 
 const repositoryName = z.string().trim().regex(
   /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_.-]{1,100}$/,
@@ -88,6 +88,21 @@ const botConfigSchema = z.strictObject({
   }).default({ mode: "selected", names: [] }),
   rules: rules.default(""),
   repositoryOverrides: z.record(repositoryName, repositoryOverrideSchema).default({}),
+  preferences: z.strictObject({
+    theme: z.enum(["light", "dark"]).default("dark"),
+    timezone: z.string().trim().regex(/^[A-Za-z_]+(?:\/[A-Za-z_+-]+)+$|^UTC$/).default("America/Sao_Paulo"),
+  }).default({ theme: "dark", timezone: "America/Sao_Paulo" }),
+  user: z.strictObject({
+    operatorName: z.string().trim().max(80).default(""),
+    approvalUsers: z.array(z.string().trim().min(1).max(128)).max(1000).default([]),
+  }).default({ operatorName: "", approvalUsers: [] }),
+  memory: z.strictObject({
+    enabled: z.boolean().default(true),
+    retentionDays: z.number().int().positive().max(3650).optional(),
+  }).default({ enabled: true }),
+  storage: z.strictObject({
+    retentionDays: z.number().int().positive().max(3650).optional(),
+  }).default({}),
 });
 
 export type BotConfig = z.infer<typeof botConfigSchema>;
@@ -111,8 +126,9 @@ export function migrateBotConfig(raw: unknown): BotConfig {
     }
     return normalize(parsed.data);
   }
-  if (version === 2) {
-    // v2 não tinha perfis/fallback/embeddings/transcription/budgets.
+  if (version === 3 || version === 2) {
+    // v3 não tinha preferences/user/memory/storage; v2 também não tinha
+    // perfis/fallback/embeddings/transcription/budgets.
     const parsed = botConfigSchema.safeParse({ ...raw, version: BOT_CONFIG_VERSION });
     if (!parsed.success) {
       throw new Error(

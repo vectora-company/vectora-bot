@@ -447,7 +447,7 @@ versionada; a API só devolve status, nunca valores. O Services ainda não
 tem cofre de conexões da conta, então integrações conectadas numa instância
 não aparecem automaticamente em outra.
 
-## Configuração versionada v3, reload e segredos
+## Configuração versionada v4, reload e segredos
 
 O arquivo de configuração versionada (padrão `./data/vectora-bot.json`, ou
 `VECTORA_BOT_CONFIG_PATH`; na imagem Docker, `/data/vectora-bot.json`) é o
@@ -457,7 +457,8 @@ guarda persona, provider/modelo, `provider.profiles[]` (protocolos
 `openai_responses`) com `provider.fallback[]` ordenado, `embeddings`,
 `transcription`, `budgets.tokensPerDay`/`tokensPerDayPerUser`, canais
 (`enabled`, `allowedUsers`, `allowedThreads`), idioma, regras e
-repositórios. Chaves nunca entram no arquivo: perfil usa
+repositórios, `preferences` (tema claro/escuro e fuso horário), `user`
+(operador e aprovadores), `memory` e `storage` (retenção). Chaves nunca entram no arquivo: perfil usa
 `VECTORA_PROFILE_<NOME>_API_KEY` ou `VECTORA_ENGINE_API_KEY`; embeddings e
 transcrição usam `VECTORA_EMBEDDINGS_API_KEY`/`VECTORA_TRANSCRIPTION_API_KEY`
 ou a chave do provider.
@@ -483,6 +484,22 @@ semântica por embeddings da Engine quando `embeddings.model` está
 configurado e busca local por termos declarada quando não. O uso de tokens
 por turno é registrado e exposto no `/api/status` do painel; estourar o
 orçamento diário barra o turno antes do modelo.
+
+## Settings em página (baseado no Vectora)
+
+O painel segue o settings do Vectora desktop adaptado de modal para página:
+Geral, Usuário, Conta Vectora, Integrações, Modelos, Provedores, Canais,
+Repositórios, Memórias, Storage e Regras e limites. Tema é só claro/escuro.
+Perfis/fallback de provider, embeddings e transcrição são editáveis no
+painel; Storage mostra banco/arquivos/schema/tabelas e Memórias lista,
+busca e apaga notas reais. O cofre de credenciais alimenta o runtime
+(canais, provider e conta) sob o ambiente explícito do operador.
+
+Lacunas registradas, sem fingir que salva: runtime local de
+llama.cpp/Ollama/Docker Model Runner/Hugging Face (instalar/baixar modelo é
+do desktop), decision models, MCP/skills, sandbox, workbenches, usuários/
+convites multiusuário, storage complete Postgres/Redis/Qdrant, refresh
+OAuth e cofre de conexões da conta no Services.
 
 ## Backup e restore do ledger
 

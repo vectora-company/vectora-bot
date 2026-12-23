@@ -55,7 +55,7 @@ describe("snapshot de contratos", () => {
 describe("perfis de provider na config versionada", () => {
   it("migra v2, ordena fallback e resolve chave do ambiente", () => {
     const migrated = migrateBotConfig({ version: 2, language: "pt-BR" });
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(4);
     expect(migrated.provider.profiles).toEqual([]);
     const config = migrateBotConfig({
       version: 3,

@@ -241,3 +241,25 @@ export class ServicesClient {
     };
   }
 }
+
+/** Ambiente efetivo: cofre sob o ambiente (env do operador sempre vence),
+ * com aliases que os canais/runtime já consomem. Token expirado não entra. */
+export function vaultEnvironment(
+  env: NodeJS.ProcessEnv, vault: Vault, now = Date.now(),
+): NodeJS.ProcessEnv {
+  const resolved = { ...env };
+  const put = (key: string, value: string | undefined) => {
+    if (value && !resolved[key]?.trim()) resolved[key] = value;
+  };
+  for (const [key, credential] of Object.entries(vault.credentials)) {
+    if (credential.expiresAt && credential.expiresAt <= now) continue;
+    put(key, credential.value);
+  }
+  put("VECTORA_TELEGRAM_BOT_TOKEN", resolved.TELEGRAM_BOT_TOKEN);
+  put("VECTORA_SLACK_BOT_TOKEN", resolved.SLACK_BOT_TOKEN);
+  put("VECTORA_DISCORD_BOT_TOKEN", resolved.DISCORD_BOT_TOKEN);
+  put("VECTORA_ENGINE_API_KEY",
+    resolved.OPENAI_API_KEY ?? resolved.ANTHROPIC_API_KEY ?? resolved.GOOGLE_API_KEY);
+  put("VECTORA_TOKEN", vault.account?.token);
+  return resolved;
+}

@@ -5,12 +5,13 @@
 // o padrão e onde moram os segredos. Sem arquivo, o comportamento é o
 // histórico (só ambiente) — inclusive canais habilitados pelo comando.
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   loadBotConfig, resolveProviderProfiles, type BotConfig,
 } from "./bot-config.js";
 import type { FallbackCandidateSettings } from "./engine-contract.js";
 import type { HostOptions } from "./host-runtime.js";
+import { CredentialVault, vaultEnvironment } from "./integrations.js";
 
 /** Caminho padrão único da configuração versionada (serve/panel/config-check/canais). */
 export const DEFAULT_BOT_CONFIG_PATH = "./data/vectora-bot.json";
@@ -54,7 +55,13 @@ export class DeclarativeConfigReloader {
 
 /** Segredos *_FILE: lê o arquivo quando a variável direta não está setada. */
 export function resolveEnvSecrets(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const resolved = { ...env };
+  let resolved = { ...env };
+  // Cofre do painel alimenta o runtime; ambiente explícito sempre vence.
+  try {
+    const credentialsPath = resolve(env.VECTORA_BOT_CREDENTIALS_PATH?.trim() ||
+      join(dirname(botConfigPath(env)), "vectora-bot-credentials.json"));
+    resolved = vaultEnvironment(resolved, new CredentialVault(credentialsPath).load());
+  } catch { /* cofre ausente/inválido não impede subir só com ambiente */ }
   for (const [key, value] of Object.entries(env)) {
     if (!key.endsWith("_FILE") || !value?.trim()) continue;
     const base = key.slice(0, -"_FILE".length);

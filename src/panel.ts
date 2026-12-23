@@ -1,6 +1,6 @@
 // Painel de controle local: configuração e monitoramento, nunca chat.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -301,6 +301,36 @@ export class ControlPanel {
           "habilitar/desabilitar canal exige reiniciar o comando do canal." });
     }
 
+    if (request.method === "GET" && url.pathname === "/api/storage") {
+      const file = (path: string) => {
+        try { const st = statSync(path); return { path, bytes: st.size }; }
+        catch { return { path, bytes: 0 }; }
+      };
+      const credentialsPath = this.options.credentialsPath ??
+        join(dirname(resolve(this.options.configPath)), "vectora-bot-credentials.json");
+      return this.json(response, 200, {
+        database: file(resolve(this.options.store.path)),
+        config: file(resolve(this.options.configPath)),
+        credentials: file(resolve(credentialsPath)),
+        ...this.options.store.storageStats(),
+        backup: "cli",
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/api/memories") {
+      return this.json(response, 200, {
+        memories: this.options.store.listAllNotes(url.searchParams.get("q") ?? ""),
+      });
+    }
+    if (request.method === "DELETE" && url.pathname === "/api/memories") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const body = await this.body(request) as { session?: unknown; callId?: unknown; all?: unknown };
+      if (body.all === true)
+        return this.json(response, 200, { deleted: this.options.store.clearNotes() });
+      if (typeof body.session !== "string" || typeof body.callId !== "string")
+        return this.json(response, 422, { error: "memória inválida" });
+      return this.json(response, 200,
+        { deleted: this.options.store.deleteNote(body.session, body.callId) ? 1 : 0 });
+    }
     if (request.method === "GET" && url.pathname === "/api/account")
       return this.json(response, 200, this.accountStatus());
     if (request.method === "POST" && url.pathname === "/api/account/login") {

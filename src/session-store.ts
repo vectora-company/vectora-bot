@@ -332,6 +332,31 @@ export class SessionStore {
       embedding: row.embedding ? JSON.parse(row.embedding) as number[] : null,
     }));
   }
+  /** Todas as memórias da instância para o settings (sem embeddings). */
+  listAllNotes(query = "", limit = 200): { session: string; callId: string; text: string; operator: string; channel: string; user: string }[] {
+    const rows = this.db.prepare(`SELECT session,call_id,text,operator,channel,user_id FROM host_notes
+      WHERE text LIKE ? ORDER BY rowid DESC LIMIT ?`)
+      .all(`%${query}%`, Math.min(Math.max(limit, 1), 500)) as
+      { session: string; call_id: string; text: string; operator: string | null; channel: string | null; user_id: string | null }[];
+    return rows.map((row) => ({ session: row.session, callId: row.call_id, text: row.text,
+      operator: row.operator ?? "", channel: row.channel ?? "", user: row.user_id ?? "" }));
+  }
+  deleteNote(session: string, callId: string): boolean {
+    return Number(this.db.prepare("DELETE FROM host_notes WHERE session=? AND call_id=?")
+      .run(session, callId).changes) > 0;
+  }
+  clearNotes(): number {
+    return Number(this.db.prepare("DELETE FROM host_notes").run().changes);
+  }
+  storageStats(): { schemaVersion: number; tables: { name: string; rows: number }[] } {
+    const tables = (this.db.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all() as { name: string }[]).map(({ name }) => ({
+        name,
+        rows: Number(this.db.prepare(`SELECT count(*) AS n FROM "${name.replaceAll('"', '""')}"`).get()?.n ?? 0),
+      }));
+    return { schemaVersion: Number(this.db.prepare("PRAGMA user_version").get()?.user_version ?? 0), tables };
+  }
   saveNoteEmbedding(operator: string, user: string, callId: string, embedding: number[]): void {
     this.db.prepare("UPDATE host_notes SET embedding=? WHERE operator=? AND user_id=? AND call_id=?")
       .run(JSON.stringify(embedding), operator, user, callId);
