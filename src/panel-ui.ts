@@ -1,3 +1,4 @@
+import { PANEL_VIEWS } from "./panel-views.js";
 import { panelIcon } from "./panel-icons.js";
 import { PANEL_STYLES } from "./panel-styles.js";
 import { PANEL_CLIENT } from "./panel-client.js";
@@ -13,34 +14,34 @@ export function renderPanel(locale: Locale): string {
   const t = (key: keyof typeof m) => m[key]({}, { locale });
   const labels = Object.fromEntries(Object.keys(m).map((key) => [key, t(key as keyof typeof m)]));
   const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
+  function renderSidebar() {
+    const groups = [...new Set(PANEL_VIEWS.map(view => view.group))];
+    return "<nav>" + groups.map(group =>
+      '<div class="group">' + t(group) + '</div>' +
+      PANEL_VIEWS.filter(view => view.group === group).map(view =>
+        '<button data-page="' + view.id + '"' + (view.id === "overview" ? ' aria-current="page"' : '') +
+        '>' + panelIcon(view.icon) + t(view.title) + '</button>').join("")).join("") + "</nav>";
+  }
+  const clientViews = JSON.stringify(PANEL_VIEWS).replace(/</g, String.fromCharCode(92) + "u003c");
+  const mobileNav = PANEL_VIEWS.filter(view => view.primary).map(view =>
+    '<button data-page="' + view.id + '">' + panelIcon(view.icon) + '<span>' + t(view.title) + '</span></button>'
+  ).join("") + '<button data-page="morePage">' + panelIcon("Ellipsis") + '<span>' + t("more") + '</span></button>';
   return `<!doctype html>
 <html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${t("panel_title")}</title>
+<script data-theme-init>
+(function(){var theme="system";try{theme=localStorage.getItem("vectora-panel-theme")||"system"}catch(e){}
+var light=theme==="light"||(theme!=="dark"&&matchMedia("(prefers-color-scheme: light)").matches);
+document.documentElement.dataset.theme=light?"light":"dark";})();
+</script>
 <link rel="icon" href="/assets/favicon.ico">
 <style>${PANEL_STYLES}</style></head><body>
 <div class="shell">
 <aside aria-label="${t("navigation")}">
 <div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
 <button class="search" id="openSearch">${panelIcon("Search")}${t("search")} <kbd>Ctrl K</kbd></button>
-<nav>
-<div class="group">${t("monitoring")}</div>
-<button data-page="overview" aria-current="page">${panelIcon("LayoutGrid")}${t("overview")}</button>
-<div class="group">${t("preferences")}</div>
-<button data-page="generalPage">${panelIcon("Settings2")}${t("general")}</button>
-<button data-page="userPage">${panelIcon("UserRound")}${t("user")}</button>
-<div class="group">${t("settings")}</div>
-<button data-page="persona">${panelIcon("UserRound")}${t("persona")}</button>
-<button data-page="provider">${panelIcon("Box")}${t("models")}</button>
-<button data-page="channelsPage">${panelIcon("MessageSquare")}${t("channels")}</button>
-<button data-page="repositoriesPage">${panelIcon("Folder")}${t("repositories")}</button>
-<button data-page="accountPage">${panelIcon("UserRound")}${t("account")}</button>
-<button data-page="integrationsPage">${panelIcon("Link2")}${t("integrations")}</button>
-<button data-page="providersPage">${panelIcon("SlidersHorizontal")}${t("providers")}</button>
-<button data-page="memoriesPage">${panelIcon("Brain")}${t("memories")}</button>
-<button data-page="storagePage">${panelIcon("Database")}${t("storage")}</button>
-<button data-page="policy">${panelIcon("ShieldCheck")}${t("policy")}</button>
-</nav>
+${renderSidebar()}
 <div class="sidefoot">
 <div class="instance-menu" id="instanceMenu" hidden>
 <div class="menu-heading"><div class="avatar">VB</div><div>Vectora Bot<small>${t("local")}</small></div></div>
@@ -65,7 +66,7 @@ export function renderPanel(locale: Locale): string {
 <div class="mobile-top"><span class="mobile-brand">Vectora Bot</span><button id="mobileSearch" type="button">${panelIcon("Search")} <span class="sr-only">${t("search")}</span></button><button data-page="accountPage" type="button" aria-label="${t("account")}">VB</button></div>
 <main>
 <section id="morePage" hidden></section>
-<header><h1 id="title">${t("overview")}</h1><p id="subtitle">${t("overview_desc")}</p></header>
+<header><h1 id="title" tabindex="-1">${t("overview")}</h1><p id="subtitle">${t("overview_desc")}</p></header>
 <section data-view="overview">
 <div class="metrics">
 <div class="metric"><span>${t("sessions")}</span><strong id="sessions">—</strong></div>
@@ -129,10 +130,7 @@ export function renderPanel(locale: Locale): string {
 <p id="message" role="status" aria-live="polite"></p>
 </main></div></div>
 <nav class="bottom-nav" aria-label="${t("navigation")}">
-<button data-page="overview">${panelIcon("House")} <span>${t("overview")}</span></button>
-<button data-page="channelsPage">${panelIcon("MessageSquare")} <span>${t("channels")}</span></button>
-<button data-page="integrationsPage">${panelIcon("Link2")} <span>${t("integrations")}</span></button>
-<button data-page="morePage">${panelIcon("Ellipsis")} <span>${t("more")}</span></button></nav>
+${mobileNav}</nav>
 <div class="save-bar" id="saveBar" hidden><span id="pendingLabel"></span>
 <button type="button" id="discard">${t("discard")}</button><button type="button" class="action" id="save">${t("save")}</button></div>
 
@@ -141,6 +139,7 @@ export function renderPanel(locale: Locale): string {
 <dialog id="searchDialog"><input id="searchInput" placeholder="${t("search_page")}" aria-label="${t("search_page")}"><div id="searchResults"></div></dialog>
 <script>
 let labels=${encodedLabels};
+let viewDefinitions=${clientViews};
 ${PANEL_CLIENT}
 </script></body></html>`;
 }
