@@ -51,5 +51,16 @@
   "save_error": "Error al guardar",
   "saved": "Configuración guardada.",
   "session_unit": "sesiones",
-  "approval_unit": "aprobaciones"
+  "approval_unit": "aprobaciones",
+  "theme": "Tema",
+  "light": "Claro",
+  "dark": "Oscuro",
+  "system": "Sistema",
+  "preferences": "Preferencias",
+  "documentation": "Documentación",
+  "support": "Soporte",
+  "logout": "Cerrar sesión",
+  "reconnect": "Conectar al panel local",
+  "signed_out": "Sesión local cerrada.",
+  "instance_menu": "Menú de instancia"
 }

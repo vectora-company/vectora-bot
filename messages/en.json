@@ -51,5 +51,16 @@
   "save_error": "Save failed",
   "saved": "Settings saved.",
   "session_unit": "sessions",
-  "approval_unit": "approvals"
+  "approval_unit": "approvals",
+  "theme": "Theme",
+  "light": "Light",
+  "dark": "Dark",
+  "system": "System",
+  "preferences": "Preferences",
+  "documentation": "Documentation",
+  "support": "Support",
+  "logout": "Sign out",
+  "reconnect": "Connect to local panel",
+  "signed_out": "Local session ended.",
+  "instance_menu": "Instance menu"
 }

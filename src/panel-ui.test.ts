@@ -19,6 +19,14 @@ describe("panel interface", () => {
     expect(() => new Script(script!)).not.toThrow();
   });
 
+  it("includes the instance menu and all three theme choices", () => {
+    expect(PANEL_HTML).toContain('aria-controls="instanceMenu"');
+    for (const theme of ["light", "dark", "system"]) {
+      expect(PANEL_HTML).toContain(`data-theme-choice="${theme}"`);
+    }
+    expect(PANEL_HTML).toContain('id="signOut"');
+  });
+
   it("renders each locale with real Unicode and a valid browser script", () => {
     for (const [locale, title] of [["pt", "Visão geral"], ["en", "Overview"], ["es", "Vista general"]] as const) {
       const html = renderPanel(locale);
