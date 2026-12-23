@@ -1,11 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
+import { networkInterfaces } from "node:os";
 import { ControlPanel } from "./panel.js";
 import { assertStrongToken, botConfigPath, resolveEnvSecrets } from "./operator-config.js";
 import { SessionStore } from "./session-store.js";
 
 export function panelServicesUrl(env: NodeJS.ProcessEnv): string {
   return env.VECTORA_SERVICES_URL?.trim() || "https://services.vectora.company";
+}
+
+export function tailscalePanelAddress(): string | undefined {
+  return Object.entries(networkInterfaces()).find(([name]) => name === "tailscale0")?.[1]
+    ?.find((address) => address.family === "IPv4" && !address.internal)?.address;
 }
 
 export async function runCliPanel(rawEnv: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<void> {
@@ -28,6 +34,19 @@ export async function runCliPanel(rawEnv: NodeJS.ProcessEnv, signal?: AbortSigna
   });
   const address = await panel.listen(host, port);
   console.error(`Vectora Bot painel (sem chat): http://${address.host}:${address.port}`);
+  let privatePanel: ControlPanel | undefined;
+  const privateHost = loopback ? tailscalePanelAddress() : undefined;
+  if (privateHost) {
+    privatePanel = new ControlPanel({ store, configPath: botConfigPath(env), token,
+      servicesUrl: panelServicesUrl(env), trustedPrivateHost: privateHost });
+    try {
+      const privateAddress = await privatePanel.listen(privateHost, address.port);
+      console.error(`Vectora Bot via Tailscale: http://${privateAddress.host}:${privateAddress.port}`);
+    } catch {
+      console.error("Vectora Bot: não foi possível abrir o painel na interface Tailscale");
+      privatePanel = undefined;
+    }
+  }
   try {
     await new Promise<void>((resolveWait) => {
       if (signal) {
@@ -39,6 +58,7 @@ export async function runCliPanel(rawEnv: NodeJS.ProcessEnv, signal?: AbortSigna
       }
     });
   } finally {
+    await privatePanel?.close();
     await panel.close();
     store.close();
   }
