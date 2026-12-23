@@ -150,7 +150,10 @@ dialog::backdrop{background:#0008}
 <p class="muted">${t("channel_restart")}</p><div id="channels"></div></section>
 <section class="card" data-view="repositoriesPage" hidden><h2>${t("repositories")}</h2>
 <label>${t("repo_mode")} <select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select></label>
-<label>${t("repo_lines")} <textarea id="repositories" rows="6"></textarea></label></section>
+<label>${t("repo_lines")} <textarea id="repositories" rows="6"></textarea></label>
+<h2 style="padding:15px 16px 0">${t("repo_overrides")}</h2>
+<p class="muted">${t("repo_overrides_desc")}</p>
+<div id="repoOverrides"></div></section>
 <section class="card" data-view="policy" hidden><h2>${t("policy")}</h2>
 <label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
 <label>${t("daily_tokens")} <input id="tokensPerDay" type="number" min="1" placeholder="${t("unlimited")}"></label>
@@ -236,14 +239,31 @@ function fill(){
  $("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;
  $("repositories").value=config.repositories.names.join("\n");$("rules").value=config.rules;
  $("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";
+ renderRepoOverrides();
  $("channels").replaceChildren();
  for(const [name,settings] of Object.entries(config.channels)){
   const label=document.createElement("label"),check=document.createElement("input");
   check.type="checkbox";check.checked=settings.enabled;check.dataset.channel=name;
-  label.append(check,document.createTextNode(name+" "+labels.enabled));$("channels").append(label);
+  label.append(check,document.createTextNode(name+" · "+(settings.enabled?labels.connected:labels.disabled)));$("channels").append(label);
   const allowed=document.createElement("label"),area=document.createElement("textarea");
   allowed.textContent=labels.allowed_users+" · "+name;area.rows=3;
   area.dataset.allowed=name;area.value=settings.allowedUsers.join("\n");allowed.append(area);$("channels").append(allowed);
+ }
+}
+function renderRepoOverrides(){
+ const box=$("repoOverrides");box.replaceChildren();
+ const repos=[...new Set([...config.repositories.names,...Object.keys(config.repositoryOverrides||{})])].sort();
+ let org="";
+ for(const repo of repos){
+  const owner=repo.split("/")[0];
+  if(owner!==org){org=owner;const h=document.createElement("p");h.className="muted";h.style.padding="12px 16px 0";h.textContent=labels.organization+": "+owner;box.append(h)}
+  const override=(config.repositoryOverrides||{})[repo]||{};
+  const langLabel=document.createElement("label"),lang=document.createElement("input");
+  langLabel.textContent=repo+" · "+labels.repo_language;lang.placeholder=labels.inherit_global+" ("+config.language+")";
+  lang.value=override.language||"";lang.dataset.repoLanguage=repo;langLabel.append(lang);box.append(langLabel);
+  const rulesLabel=document.createElement("label"),rules=document.createElement("textarea");
+  rulesLabel.textContent=repo+" · "+labels.repo_rules;rules.rows=3;rules.value=override.rules||"";
+  rules.dataset.repoRules=repo;rulesLabel.append(rules);box.append(rulesLabel);
  }
 }
 function summary(el,rows,empty){
@@ -268,7 +288,13 @@ $("settings").onsubmit=async e=>{
   next.persona={name:$("personaName").value,instructions:$("personaInstructions").value};
   next.provider={...next.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};
   next.language=$("language").value;next.repositories={mode:$("repositoriesMode").value,names:lines($("repositories").value)};
-  next.rules=$("rules").value;next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
+  next.rules=$("rules").value;
+  next.repositoryOverrides={};
+  document.querySelectorAll("[data-repo-language]").forEach(el=>{
+   const repo=el.dataset.repoLanguage,language=el.value.trim();
+   const rules=document.querySelector('[data-repo-rules="'+repo+'"]').value.trim();
+   if(language||rules)next.repositoryOverrides[repo]={...(language?{language}:{}),...(rules?{rules}:{})};
+  });next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
   document.querySelectorAll("[data-channel]").forEach(el=>next.channels[el.dataset.channel].enabled=el.checked);
   document.querySelectorAll("[data-allowed]").forEach(el=>next.channels[el.dataset.allowed].allowedUsers=lines(el.value));
   const saved=await api("/api/config",{method:"PUT",body:JSON.stringify(next)});

@@ -27,6 +27,15 @@ describe("panel interface", () => {
     expect(PANEL_HTML).toContain('id="signOut"');
   });
 
+  it("edits per-repository language and rules above the global settings", () => {
+    expect(PANEL_HTML).toContain('id="repoOverrides"');
+    expect(PANEL_HTML).toContain("data-repo-language");
+    expect(PANEL_HTML).toContain("data-repo-rules");
+    expect(PANEL_HTML).toContain("repositoryOverrides");
+    expect(renderPanel("en")).toContain("Per-repository settings");
+    expect(renderPanel("es")).toContain("Configuración por repositorio");
+  });
+
   it("renders each locale with real Unicode and a valid browser script", () => {
     for (const [locale, title] of [["pt", "Visão geral"], ["en", "Overview"], ["es", "Vista general"]] as const) {
       const html = renderPanel(locale);
