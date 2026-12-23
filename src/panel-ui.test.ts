@@ -39,8 +39,8 @@ describe("panel interface", () => {
 
   it("edits per-repository language and rules above the global settings", () => {
     expect(PANEL_HTML).toContain('id="repoOverrides"');
-    expect(PANEL_HTML).toContain("dataset.repoLanguage");
-    expect(PANEL_HTML).toContain("dataset.repoRules");
+    expect(PANEL_HTML).toContain("renderOverrides");
+    expect(PANEL_HTML).toContain("unitChanges");
     expect(PANEL_HTML).toContain("repositoryOverrides");
     expect(renderPanel("en")).toContain("Per-repository settings");
     expect(renderPanel("es")).toContain("Configuración por repositorio");
@@ -66,6 +66,6 @@ describe("settings sections", () => {
   it("has general user providers storage memories", () => {
     for (const view of ["generalPage","userPage","providersPage","storagePage","memoriesPage"])
       expect(HTML_SETTINGS).toContain(`data-view="${view}"`);
-    expect(HTML_SETTINGS).not.toContain('data-theme-choice="system"');
+    expect(HTML_SETTINGS).toContain('data-theme-choice="system"');
   });
 });

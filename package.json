@@ -62,7 +62,8 @@
     "check": "bun run lint && bun run typecheck && bun run test",
     "prepack": "npm run build",
     "lint": "node scripts/lint.mjs",
-    "i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --emit-ts-declarations"
+    "i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --emit-ts-declarations",
+    "test:browser": "bun run i18n && playwright test"
   },
   "dependencies": {
     "@vectora/engine": "file:../engine/bindings/typescript",
@@ -71,6 +72,7 @@
   },
   "devDependencies": {
     "@inlang/paraglide-js": "^3.5.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "24.19.2",
     "typescript": "7.0.2",
     "vitest": "4.1.12"

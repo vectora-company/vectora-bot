@@ -33,6 +33,7 @@ export interface SlackChannelOptions {
   approvalTtlMs?: number;
   now?: () => number;
   log?: (message: string) => void;
+  onHealth?: (state: import("./panel-health.js").ConnectionState) => void;
 }
 
 const apiResponse = z.object({
@@ -167,9 +168,11 @@ export class SlackChannel implements ChannelAdapter {
     while (!signal.aborted) {
       try {
         await this.connectOnce(signal);
+        this.options.onHealth?.("reconnecting");
         backoff = 1000;
       } catch (error) {
         if (signal.aborted) break;
+        this.options.onHealth?.("reconnecting");
         this.log(`Slack desconectado (${error instanceof Error ? error.message : "erro"}); reconectando em ${backoff}ms`);
         await sleep(backoff, signal);
         backoff = Math.min(backoff * 2, 30_000);
@@ -185,8 +188,8 @@ export class SlackChannel implements ChannelAdapter {
     const ack = () => {
       if (envelope.envelope_id) socket.send(JSON.stringify({ envelope_id: envelope.envelope_id }));
     };
-    if (envelope.type === "hello") { ack(); return; }
-    if (envelope.type === "disconnect") { ack(); socket.close(1000, "reconnect"); return; }
+    if (envelope.type === "hello") { this.options.onHealth?.("connected"); ack(); return; }
+    if (envelope.type === "disconnect") { this.options.onHealth?.("reconnecting"); ack(); socket.close(1000, "reconnect"); return; }
     if (!envelope.payload) { ack(); return; }
     const payload = envelope.payload;
     const authorization = (payload.authorizations as Array<{ user_id?: string }> | undefined)?.[0];

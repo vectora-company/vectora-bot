@@ -4,7 +4,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadBotConfig, migrateBotConfig, saveBotConfig } from "./bot-config.js";
+import { readPanelHealth } from "./panel-health.js";
+import { loadBotConfig } from "./bot-config.js";
+import { applyConfigPatch, ConfigConflict, revisions, type ConfigPatch } from "./config-revision.js";
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
 import { panelLocale, renderPanel } from "./panel-ui.js";
@@ -34,7 +36,7 @@ const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 export class ControlPanel {
   readonly server: Server;
   private readonly sessions = new Map<string, Session>();
-  private readonly oauthJobs = new Map<string, { provider: string; status: string; expires: number }>();
+  private readonly oauthJobs = new Map<string, { provider: string; status: string; expires: number; owner: string }>();
   private providersCache: { at: number; providers: Set<string> } | undefined;
   private readonly now: () => number;
   constructor(private readonly options: PanelOptions) {
@@ -137,6 +139,7 @@ export class ControlPanel {
       }));
     return {
       version: VERSION,
+      health: readPanelHealth(this.options.store, this.now()),
       mode: this.options.servicesUrl ? "services-configured" : "self-hosted",
       sessions: identities.length,
       turns: Object.fromEntries(turns.map((row) => [row.status, Number(row.n)])),
@@ -198,18 +201,23 @@ export class ControlPanel {
       const envConnected = Boolean(process.env[def.envVar]?.trim() || process.env[oauthVar]?.trim());
       return { id: def.id, name: def.name, kind: def.kind, description: def.description,
         docsUrl: def.docsUrl, parent: def.parent ?? null,
-        connected: Boolean(oauth || manual || envConnected),
+        connected: Boolean((oauth && (!oauth.expiresAt || oauth.expiresAt > this.now())) || manual || envConnected),
+        credentialExpired: Boolean(oauth?.expiresAt && oauth.expiresAt <= this.now()),
         oauthConnected: oauth?.source === "oauth",
         oauthConfigured: providers.has(def.parent ?? def.id) };
     }) };
   }
-  private pollOAuth(provider: string, state: string, verifier: string): void {
-    const job = { provider, status: "pending", expires: this.now() + 300_000 };
+  private pollOAuth(provider: string, state: string, verifier: string, owner: string): void {
+    const job = { provider, owner, status: "pending", expires: this.now() + 300_000 };
     this.oauthJobs.set(state, job);
     void (async () => {
-      while (this.now() < job.expires) {
+      while (this.now() < job.expires && job.status === "pending") {
         try {
           const result = await this.services().brokerResult(provider, state, verifier);
+          if (job.status !== "pending") return;
+          if (![...this.sessions.values()].some(s => s.csrf === owner && s.expires > this.now()) && owner !== "bearer") {
+            job.status = "cancelled"; return;
+          }
           if (result) {
             const def = integrationById.get(provider)!;
             this.vault().update((vault) => {
@@ -224,7 +232,7 @@ export class ControlPanel {
         } catch { job.status = "error"; return; }
         await new Promise((resolveWait) => setTimeout(resolveWait, 2000));
       }
-      job.status = "expired";
+      if (job.status === "pending") job.status = "expired";
     })();
   }
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -290,15 +298,21 @@ export class ControlPanel {
       return this.json(response, 200, this.status());
     }
     if (request.method === "GET" && url.pathname === "/api/config") {
-      return this.json(response, 200, loadBotConfig(this.options.configPath));
+      const config = loadBotConfig(this.options.configPath);
+      return this.json(response, 200, { config, revisions: revisions(config) });
     }
-    if (request.method === "PUT" && url.pathname === "/api/config") {
+    if (request.method === "PATCH" && url.pathname === "/api/config") {
       if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
-      const config = migrateBotConfig(await this.body(request));
-      const saved = saveBotConfig(this.options.configPath, config);
-      return this.json(response, 200, { ...saved,
-        notice: "Configuração salva. Serve e canais recarregam em até 1 minuto; " +
-          "habilitar/desabilitar canal exige reiniciar o comando do canal." });
+      try {
+        const config = applyConfigPatch(this.options.configPath, await this.body(request) as ConfigPatch);
+        return this.json(response, 200, { config, revisions: revisions(config) });
+      } catch (error) {
+        if (error instanceof ConfigConflict) return this.json(response, 409, {
+          error: "config_conflict", config: error.current, revisions: revisions(error.current),
+          conflicts: error.conflicts,
+        });
+        return this.json(response, 422, { error: "config_invalid" });
+      }
     }
 
     if (request.method === "GET" && url.pathname === "/api/storage") {
@@ -359,7 +373,7 @@ export class ControlPanel {
     }
     if (request.method === "GET" && url.pathname === "/api/integrations")
       return this.json(response, 200, await this.integrationsStatus());
-    const integrationMatch = /^\/api\/integrations\/([a-z0-9-]+)(?:\/(key|oauth\/start|oauth\/status\/([A-Za-z0-9_-]+)))?$/
+    const integrationMatch = /^\/api\/integrations\/([a-z0-9-]+)(?:\/(key|oauth\/start|oauth\/status\/([A-Za-z0-9_-]+)|oauth\/cancel\/([A-Za-z0-9_-]+)))?$/
       .exec(url.pathname);
     if (integrationMatch) {
       const def = integrationById.get(integrationMatch[1]!);
@@ -390,7 +404,7 @@ export class ControlPanel {
           return this.json(response, 422, { error: "integração sem OAuth" });
         try {
           const started = await this.services().brokerStart(def.parent ?? def.id);
-          this.pollOAuth(def.parent ?? def.id, started.state, started.verifier);
+          this.pollOAuth(def.parent ?? def.id, started.state, started.verifier, session.bearer ? "bearer" : session.csrf);
           return this.json(response, 200,
             { state: started.state, authorizationUrl: started.authorizationUrl });
         } catch (error) {
@@ -399,9 +413,17 @@ export class ControlPanel {
           throw error;
         }
       }
+      if (request.method === "POST" && action?.startsWith("oauth/cancel/")) {
+        if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+        const job = this.oauthJobs.get(integrationMatch[4]!);
+        if (!job || job.owner !== (session.bearer ? "bearer" : session.csrf) ||
+            job.provider !== (def.parent ?? def.id)) return this.json(response, 404, { error: "fluxo não encontrado" });
+        if (job.status === "pending") job.status = "cancelled";
+        return this.json(response, 200, { status: job.status });
+      }
       if (request.method === "GET" && action?.startsWith("oauth/status/")) {
         const job = this.oauthJobs.get(integrationMatch[3]!);
-        if (!job || job.provider !== (def.parent ?? def.id))
+        if (!job || job.owner !== (session.bearer ? "bearer" : session.csrf) || job.provider !== (def.parent ?? def.id))
           return this.json(response, 404, { error: "conexão OAuth não encontrada" });
         return this.json(response, 200, { status: job.status });
       }

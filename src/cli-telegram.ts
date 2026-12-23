@@ -1,3 +1,4 @@
+import { reportChannelHealth } from "./panel-health.js";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { loadHostEngine } from "./engine-loader.js";
@@ -76,7 +77,9 @@ export async function runCliTelegram(rawEnv: NodeJS.ProcessEnv, deps: CliTelegra
   if (!me.is_bot) throw new Error("O token do Telegram não pertence a um bot");
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
+  const health = reportChannelHealth(store, "telegram");
   const channel = new TelegramChannel({
+    onHealth: health.connection,
     api,
     store,
     operator: config.VECTORA_BOT_OPERATOR,
@@ -132,6 +135,7 @@ export async function runCliTelegram(rawEnv: NodeJS.ProcessEnv, deps: CliTelegra
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);
     }
+    health.stop();
     store.close();
   }
 }

@@ -33,6 +33,7 @@ export interface DiscordChannelOptions {
   now?: () => number;
   random?: () => number;
   log?: (message: string) => void;
+  onHealth?: (state: import("./panel-health.js").ConnectionState) => void;
 }
 
 const gatewaySchema = z.object({
@@ -239,9 +240,11 @@ export class DiscordChannel implements ChannelAdapter {
     while (!signal.aborted) {
       try {
         await this.connectOnce(signal);
+        this.options.onHealth?.("reconnecting");
         backoff = 1000;
       } catch (error) {
         if (signal.aborted) break;
+        this.options.onHealth?.("reconnecting");
         if (error instanceof Error && /código fatal/.test(error.message)) throw error;
         this.log(`Discord desconectado (${error instanceof Error ? error.message : "erro"}); reconectando em ${backoff}ms`);
         await sleep(backoff, signal);
@@ -252,7 +255,8 @@ export class DiscordChannel implements ChannelAdapter {
   }
 
   private handleDispatch(type: string, data: unknown): void {
-    if (type === "READY") {
+    if (type === "READY" || type === "RESUMED") {
+      this.options.onHealth?.("connected");
       const ready = data as {
         session_id?: string; resume_gateway_url?: string; user?: { id?: string };
       };

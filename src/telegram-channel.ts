@@ -42,6 +42,7 @@ export interface TelegramChannelOptions {
   pollTimeoutSeconds?: number;
   now?: () => number;
   log?: (message: string) => void;
+  onHealth?: (state: import("./panel-health.js").ConnectionState) => void;
 }
 
 const APPROVAL_TTL_MS = 300_000;
@@ -263,10 +264,12 @@ export class TelegramChannel implements ChannelAdapter {
     while (!signal.aborted) {
       try {
         await this.pollOnce(signal);
+        this.options.onHealth?.("connected");
         backoffMs = 1_000;
       } catch (error) {
         if (signal.aborted) break;
         if (error instanceof TelegramApiError && (error.code === 401 || error.code === 409)) throw error;
+        this.options.onHealth?.("reconnecting");
         this.log(`Telegram: polling falhou (${error instanceof Error ? error.message : "erro"}); nova tentativa em ${backoffMs}ms`);
         await sleep(backoffMs, signal);
         backoffMs = Math.min(backoffMs * 2, 30_000);

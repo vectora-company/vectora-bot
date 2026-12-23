@@ -50,7 +50,7 @@ export class SessionStore {
       CREATE TABLE IF NOT EXISTS host_outbox (
         turn_id TEXT PRIMARY KEY, session TEXT NOT NULL, text TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0);`);
     const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-    if (version > 5) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
+    if (version > 6) { this.db.close(); throw new Error("Schema do host mais novo que o suportado"); }
     if (version < 4) this.transaction(() => {
       const columns = this.db.prepare("PRAGMA table_info(host_turns)").all();
       if (!columns.some((column) => column.name === "approval_presented_at"))
@@ -109,6 +109,13 @@ export class SessionStore {
       if (!columns.some((column) => column.name === "created_at"))
         this.db.exec("ALTER TABLE host_turns ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
       this.db.exec("PRAGMA user_version=5");
+    });
+    if (version < 6) this.transaction(() => {
+      const columns = this.db.prepare("PRAGMA table_info(host_outbox)").all();
+      if (!columns.some(c => c.name === "created_at")) this.db.exec("ALTER TABLE host_outbox ADD COLUMN created_at INTEGER");
+      this.db.exec(`CREATE TABLE IF NOT EXISTS host_health (
+        id TEXT PRIMARY KEY, channel TEXT NOT NULL, state TEXT NOT NULL, measured_at INTEGER NOT NULL)`);
+      this.db.exec("PRAGMA user_version=6");
     });
   }
   close() { this.db.close(); }
@@ -232,8 +239,8 @@ export class SessionStore {
   }
   /** Enfileira aviso na outbox (idempotente por id). */
   enqueueOutbox(session: string, id: string, text: string): void {
-    this.db.prepare("INSERT OR IGNORE INTO host_outbox(turn_id,session,text) VALUES (?,?,?)")
-      .run(id, session, text);
+    this.db.prepare("INSERT OR IGNORE INTO host_outbox(turn_id,session,text,created_at) VALUES (?,?,?,?)")
+      .run(id, session, text, Date.now());
   }
   /** Turnos em recuperação de uma sessão. */
   recoveryTurns(session: string): StoredTurn[] {
@@ -303,8 +310,8 @@ export class SessionStore {
         }
         this.db.prepare("UPDATE host_sessions SET history=? WHERE id=?").run(JSON.stringify(messages), session);
       }
-      if (response !== null) this.db.prepare("INSERT OR IGNORE INTO host_outbox(turn_id,session,text) VALUES (?,?,?)")
-        .run(id, session, response);
+      if (response !== null) this.db.prepare("INSERT OR IGNORE INTO host_outbox(turn_id,session,text,created_at) VALUES (?,?,?,?)")
+        .run(id, session, response, Date.now());
     });
   }
   saveNote(session: string, lease: string, callId: string, text: string) {

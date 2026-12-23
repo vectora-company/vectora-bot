@@ -45,7 +45,7 @@ describe("configuração do operador", () => {
     config.provider = { baseUrl: "https://api.example.com/v1", model: "m1", profiles: [], fallback: [] };
     config.channels.telegram = { enabled: false, allowedUsers: ["42"], allowedThreads: [] };
     config.budgets = { tokensPerDay: 1000 };
-    saveBotConfig(path, config);
+    const saved = saveBotConfig(path, config);
     const reloader = new DeclarativeConfigReloader(env);
     const declarative = reloader.current();
     expect(declarative.fromFile).toBe(true);
@@ -60,7 +60,7 @@ describe("configuração do operador", () => {
     expect(options.tokensPerDay).toBe(1000);
     // Reload: salvar de novo é visto sem reiniciar.
     config.language = "en";
-    saveBotConfig(path, config);
+    saveBotConfig(path, config, saved);
     expect(reloader.current().config.language).toBe("en");
   });
 });

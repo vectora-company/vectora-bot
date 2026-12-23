@@ -35,8 +35,8 @@ describe("control panel", () => {
     const config = await (await fetch(`${base}/api/config`, { headers: { Cookie: cookie } })).json();
     expect(JSON.stringify(config)).not.toContain("local-panel-token");
     const put = (headers: Record<string, string>) => fetch(`${base}/api/config`, {
-      method: "PUT", headers: { Cookie: cookie, "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(config),
+      method: "PATCH", headers: { Cookie: cookie, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ unit: "persona", revision: config.revisions.persona, changes: [] }),
     });
     expect((await put({})).status).toBe(403);
     expect((await put({ Authorization: "Bearer garbage" })).status).toBe(403);
