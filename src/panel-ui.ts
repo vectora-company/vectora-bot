@@ -74,47 +74,47 @@ ${renderSidebar()}
 <div class="metric"><span>${t("deliveries")}</span><strong id="undelivered">—</strong></div>
 <div class="metric"><span>${t("tokens")}</span><strong id="usage">—</strong></div>
 </div>
-<div class="card"><h2>${t("health")}</h2><div id="healthStatus" aria-live="polite"></div></div>
-<div class="card"><h2>${t("channel_activity")}</h2><div id="channelStatus" class="muted">${t("loading")}</div></div>
-<div class="card"><h2>${t("turns")}</h2><div id="turnStatus" class="muted">${t("loading")}</div></div>
+<div class="settings-section"><h2>${t("health")}</h2><div id="healthStatus" aria-live="polite"></div></div>
+<div class="settings-section"><h2>${t("channel_activity")}</h2><div id="channelStatus" class="muted">${t("loading")}</div></div>
+<div class="settings-section"><h2>${t("turns")}</h2><div id="turnStatus" class="muted">${t("loading")}</div></div>
 </section>
 <form id="settings">
-<section class="card" data-view="persona" hidden><h2>${t("persona")}</h2>
+<section class="settings-section" data-view="persona" hidden><h2>${t("persona")}</h2>
 <label>${t("name")} <input id="personaName"></label>
 <label>${t("instructions")} <textarea id="personaInstructions" rows="7"></textarea></label>
 </section>
-<section class="card" data-view="provider" hidden><h2>${t("models")}</h2>
+<section class="settings-section" data-view="provider" hidden><h2>${t("models")}</h2>
 <label>${t("provider_url")} <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
 <label>${t("model")} <input id="providerModel"></label>
 <label>${t("embeddings")} <input id="embeddings"></label><label>${t("transcription")} <input id="transcription"></label><p class="muted">${t("credentials")}</p></section>
-<section class="card" data-view="channelsPage" hidden><h2>${t("channels")}</h2>
+<section class="settings-section" data-view="channelsPage" hidden><h2>${t("channels")}</h2>
 <p class="muted">${t("channel_restart")}</p><div id="channels"></div></section>
-<section class="card" data-view="repositoriesPage" hidden><h2>${t("repositories")}</h2>
+<section class="settings-section" data-view="repositoriesPage" hidden><h2>${t("repositories")}</h2>
 <label>${t("repo_mode")} <select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select></label>
 <label>${t("repo_lines")} <textarea id="repositories" rows="6"></textarea></label>
-<h2 style="padding:15px 16px 0">${t("repo_overrides")}</h2>
+<h2>${t("repo_overrides")}</h2>
 <p class="muted">${t("repo_overrides_desc")}</p>
 <div id="repoOverrides"></div></section>
-<section class="card" data-view="generalPage" hidden><h2>${t("general")}</h2>
+<section class="settings-section" data-view="generalPage" hidden><h2>${t("general")}</h2>
 <label>${t("appearance")} · ${t("theme")} <select id="themeSelect"><option value="system">${t("system")}</option><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select></label>
 <label>${t("language")} <select id="locale"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label></section>
-<section class="card" data-view="userPage" hidden><h2>${t("user")}</h2>
+<section class="settings-section" data-view="userPage" hidden><h2>${t("user")}</h2>
 <p class="muted">${t("operator_readonly")}</p></section>
-<section class="card" data-view="providersPage" hidden><h2>${t("providers")}</h2>
+<section class="settings-section" data-view="providersPage" hidden><h2>${t("providers")}</h2>
 <label>${t("profiles")} <textarea id="providerProfiles" rows="6"></textarea></label>
 <label>${t("fallback")} <textarea id="providerFallback" rows="3"></textarea></label></section>
-<section class="card" data-view="storagePage" hidden><h2>${t("storage")}</h2><div id="storageStats" class="muted"></div></section>
-<section class="card" data-view="memoriesPage" hidden><h2>${t("memories")}</h2>
+<section class="settings-section" data-view="storagePage" hidden><h2>${t("storage")}</h2><div id="storageStats" class="muted"></div></section>
+<section class="settings-section" data-view="memoriesPage" hidden><h2>${t("memories")}</h2>
 <label>${t("search_memory")} <input id="memorySearch"></label>
 <div id="memoryList" class="muted"></div><button class="button" data-variant="destructive" id="clearMemories" type="button">${t("clear_memories")}</button></section>
-<section class="card" data-view="policy" hidden><h2>${t("policy")}</h2>
+<section class="settings-section" data-view="policy" hidden><h2>${t("policy")}</h2>
 <label>${t("language")} <input id="language"></label>
 <label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
 <label>${t("daily_tokens")} <input id="tokensPerDay" type="number" min="1" placeholder="${t("unlimited")}"></label>
 <label>${t("user_tokens")} <input id="tokensPerDayPerUser" type="number" min="1"></label></section>
 
 </form>
-<section data-view="accountPage" hidden><div class="card"><h2>${t("account")}</h2>
+<section data-view="accountPage" hidden><div class="settings-section"><h2>${t("account")}</h2>
 <p class="muted" id="accountStatus">${t("loading")}</p>
 <div id="accountLogin">
 <label>${t("email")} <input id="accountEmail" type="email" autocomplete="username"></label>

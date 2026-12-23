@@ -165,3 +165,21 @@ test("sidebar and content scroll independently in a short window", async ({ page
   expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBe(0);
   expect(await main.evaluate(el => getComputedStyle(el).overflowY)).toBe("auto");
 });
+
+test("settings navigation and fields follow Vectora surfaces without a left border", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openPanel(page);
+  const models = page.locator('aside [data-page="provider"]');
+  await models.click();
+  expect(await models.evaluate(el => getComputedStyle(el).boxShadow)).toBe("none");
+  expect(await models.evaluate(el => getComputedStyle(el).borderLeftWidth)).toBe("0px");
+  const field = page.locator('label:has(#providerBaseUrl)');
+  const layout = await field.evaluate(el => ({
+    display: getComputedStyle(el).display,
+    inputTop: el.querySelector("input").getBoundingClientRect().top,
+    labelTop: el.getBoundingClientRect().top,
+  }));
+  expect(layout.display).toBe("grid");
+  expect(layout.inputTop).toBeGreaterThan(layout.labelTop);
+  await expect(page.locator('[data-view="provider"]')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});

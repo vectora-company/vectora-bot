@@ -178,7 +178,7 @@ function renderOverrides(data){
  const box=$("repoOverrides");box.replaceChildren();overrides=clone(data.repositoryOverrides);
  const names=[...new Set([...data.repositories.names,...Object.keys(overrides)])];
  for(const name of names){
-  const row=document.createElement("div");row.className="card";const h=document.createElement("h2");h.textContent=name;row.append(h);
+  const row=document.createElement("div");row.className="settings-section";const h=document.createElement("h2");h.textContent=name;row.append(h);
   for(const key of ["language","rules"]){
    const label=document.createElement("label"),field=document.createElement(key==="rules"?"textarea":"input");
    label.textContent=key==="language"?labels.repo_language:labels.repo_rules;
