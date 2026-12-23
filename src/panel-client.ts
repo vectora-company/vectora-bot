@@ -284,11 +284,11 @@ function renderHealth(health){
  if(!health)return;
  const box=$("healthStatus");box.replaceChildren();
  const names={initializing:labels.initializing,connected:labels.connected_state,reconnecting:labels.reconnecting,
-  disconnected:labels.disconnected,unknown:labels.unknown,running:labels.running};
+  disconnected:labels.disconnected,unknown:labels.unknown,running:labels.running,unavailable:labels.disconnected};
  const date=n=>n?new Date(n).toLocaleString(document.documentElement.lang):labels.unknown;
  const rows=health.channels.map(c=>c.channel+" / "+labels.process+": "+names[c.process]+" / "+names[c.connection]+" / "+date(c.measuredAt));
  rows.push(labels.queue_age+": "+(health.queue.size===0?labels.no_items:date(health.queue.oldestAt)));
- rows.push(labels.engine_health+": "+labels.unknown);
+ rows.push("Engine: "+(names[health.engine.state]||labels.unknown));
  rows.push(labels.last_turn+": "+date(health.lastCompletedTurnStartedAt));
  rows.push(labels.last_read+": "+date(health.measuredAt));
  summary(box,rows,labels.unknown);

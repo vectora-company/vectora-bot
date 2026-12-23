@@ -75,7 +75,7 @@ async function runChannel(
   const allowedThreads = effectiveAllowedThreads(declarative, channelName, envAllowedThreads);
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
-  const health = reportChannelHealth(store, channelName);
+  const health = reportChannelHealth(store, channelName, () => binding.runContractVersion() === 1);
   const channel = create(store, allowedUsers, allowedThreads, health);
   const baseOptions = {
     operator: config.VECTORA_BOT_OPERATOR,

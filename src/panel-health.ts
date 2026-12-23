@@ -5,12 +5,17 @@ export type ConnectionState = "initializing" | "connected" | "reconnecting" | "d
 export const HEALTH_TTL = 30_000;
 
 /** Publish process and connection evidence to the shared host database. */
-export function reportChannelHealth(store: SessionStore, channel: string) {
+export function reportChannelHealth(store: SessionStore, channel: string, probe?: () => boolean) {
   const id = randomUUID();
   let state: ConnectionState = "initializing";
-  const write = () => store.db.prepare(`INSERT INTO host_health(id,channel,state,measured_at)
-    VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,measured_at=excluded.measured_at`)
-    .run(id, channel, state, Date.now());
+  const write = () => {
+    let engine = "unknown";
+    if (probe) { try { engine = probe() ? "running" : "unavailable"; } catch { engine = "unavailable"; } }
+    store.db.prepare(`INSERT INTO host_health(id,channel,state,measured_at,engine_state)
+      VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,
+      measured_at=excluded.measured_at,engine_state=excluded.engine_state`)
+      .run(id, channel, state, Date.now(), engine);
+  };
   write();
   const timer = setInterval(() => { try { write(); } catch { /* next heartbeat retries */ } }, 10_000);
   timer.unref();
@@ -21,8 +26,8 @@ export function reportChannelHealth(store: SessionStore, channel: string) {
 }
 
 export function readPanelHealth(store: SessionStore, now: number) {
-  const rows = store.db.prepare("SELECT channel,state,measured_at FROM host_health ORDER BY measured_at DESC")
-    .all() as { channel: string; state: ConnectionState; measured_at: number }[];
+  const rows = store.db.prepare("SELECT channel,state,measured_at,engine_state FROM host_health ORDER BY measured_at DESC")
+    .all() as { channel: string; state: ConnectionState; measured_at: number; engine_state: string }[];
   const channels = ["github", "whatsapp", "slack", "discord", "telegram"].map(channel => {
     const row = rows.find(r => r.channel === channel);
     const fresh = !!row && now - row.measured_at <= HEALTH_TTL;
@@ -36,5 +41,7 @@ export function readPanelHealth(store: SessionStore, now: number) {
   return { channels, queue: { size: Number(queue?.n ?? 0),
     oldestAt: Number(queue?.unknown ?? 0) ? null : queue?.oldest ?? null },
     lastCompletedTurnStartedAt: last?.at ?? null, measuredAt: now,
-    engine: { state: "unknown", reason: "provider_probe_not_implemented" } };
+    engine: { state: rows.some(r => now - r.measured_at <= HEALTH_TTL && r.engine_state === "running")
+      ? "running" : rows.some(r => now - r.measured_at <= HEALTH_TTL && r.engine_state === "unavailable")
+        ? "unavailable" : "unknown", source: "native_contract_probe" } };
 }

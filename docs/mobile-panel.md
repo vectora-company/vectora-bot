@@ -31,7 +31,8 @@ Os canais publicam conexão e heartbeat no SQLite compartilhado. Após 30 s sem
 medição, o painel mostra estado desconhecido. A idade da fila depende de
 timestamps disponíveis; itens anteriores à migração podem não tê-los. O painel
 não presume que a presença de credenciais prove validade no provedor. A resposta
-do provedor da Engine permanece desconhecida sem uma sondagem específica.
+do binding nativo é medida pelo contrato da Engine. A disponibilidade do
+provedor de modelo permanece desconhecida sem sondagem específica.
 
 Idioma e tema são preferências por origem e navegador. Localhost e Tailscale
 têm preferências independentes. Rascunhos ficam apenas na memória da aba.

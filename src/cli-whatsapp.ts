@@ -100,7 +100,7 @@ export async function runCliWhatsApp(
   const baileys = await (deps.loadBaileys ?? loadBaileys)();
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
-  const health = reportChannelHealth(store, "whatsapp");
+  const health = reportChannelHealth(store, "whatsapp", () => binding.runContractVersion() === 1);
   const channel = new WhatsAppChannel({
     store,
     operator: config.VECTORA_BOT_OPERATOR,

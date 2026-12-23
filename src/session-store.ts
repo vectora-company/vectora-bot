@@ -114,7 +114,8 @@ export class SessionStore {
       const columns = this.db.prepare("PRAGMA table_info(host_outbox)").all();
       if (!columns.some(c => c.name === "created_at")) this.db.exec("ALTER TABLE host_outbox ADD COLUMN created_at INTEGER");
       this.db.exec(`CREATE TABLE IF NOT EXISTS host_health (
-        id TEXT PRIMARY KEY, channel TEXT NOT NULL, state TEXT NOT NULL, measured_at INTEGER NOT NULL)`);
+        id TEXT PRIMARY KEY, channel TEXT NOT NULL, state TEXT NOT NULL, measured_at INTEGER NOT NULL,
+        engine_state TEXT NOT NULL DEFAULT 'unknown')`);
       this.db.exec("PRAGMA user_version=6");
     });
   }

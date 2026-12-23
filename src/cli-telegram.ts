@@ -77,7 +77,7 @@ export async function runCliTelegram(rawEnv: NodeJS.ProcessEnv, deps: CliTelegra
   if (!me.is_bot) throw new Error("O token do Telegram não pertence a um bot");
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
-  const health = reportChannelHealth(store, "telegram");
+  const health = reportChannelHealth(store, "telegram", () => binding.runContractVersion() === 1);
   const channel = new TelegramChannel({
     onHealth: health.connection,
     api,
