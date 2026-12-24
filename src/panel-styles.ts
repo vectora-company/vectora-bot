@@ -1,18 +1,13 @@
 /** Shared Vectora design tokens and panel primitives. */
 export const PANEL_STYLES = String.raw`
 /* Vectora desktop: frontend/src/styles.css, default dark and light themes. */
+/* Paleta: arquivo do tema do Vectora em scripts/vectora-ui.css
+   (transplantado de vectora/frontend/src/styles.css). Aqui ficam so os
+   aliases legados do painel e medidas proprias dele. */
 :root{
- color-scheme:dark;
- --background:#1f1f1f;--sidebar:#181818;--card:#1a1a1a;
- --foreground:#d4d4d4;--muted-foreground:#9e9e9e;--border:#2a2a2a;
- --muted:#262626;--input:#2a2a2a;--primary:#d4d4d4;--primary-foreground:#1a1a1a;
- --accent:#2a2a2a;--accent-foreground:#d4d4d4;--ring:#d4d4d4;
- --success:#3fb950;--warning:#d29922;--info:#58a6ff;--destructive:#f97583;
- --scrollbar-thumb:color-mix(in srgb,var(--foreground) 65%,var(--background));
  --shadow-menu:0 8px 24px #0004;--shadow-dialog:0 16px 50px #0008;--backdrop:#0008;
  --radius:8px;--space-card:16px;--space-stack:24px;
- --font-ui:Inter,ui-sans-serif,system-ui,sans-serif;
- --font-mono:"JetBrains Mono",ui-monospace,monospace;
+ --font-ui:var(--font-family-ui);--font-mono:var(--font-family-mono);
  --bg:var(--background);--side:var(--sidebar);--panel:var(--background);
  --surface:var(--card);--line:var(--border);--text:var(--foreground);
  --hover:var(--accent);
@@ -22,17 +17,17 @@ body{margin:0;background:var(--side);color:var(--text);font:14px/1.45 var(--font
 button,input,textarea,select{font:inherit}
 button{cursor:pointer}
 .shell{display:grid;grid-template-columns:224px minmax(0,1fr);height:100dvh;min-height:0;overflow:hidden}
-aside{padding:0;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:0;min-height:0;overflow:visible;background:var(--sidebar)}
+aside{padding:0;border-right:1px solid color-mix(in srgb,var(--border) 60%,transparent);display:flex;flex-direction:column;gap:0;min-height:0;overflow:visible;background:var(--sidebar)}
 .brand{display:flex;align-items:center;gap:9px;padding:12px;font-weight:600;font-size:15px}
 .brand img{width:29px;height:29px;object-fit:contain}
-.search{display:flex;align-items:center;gap:6px;width:calc(100% - 24px);margin:0 12px 12px;min-height:32px;padding:0 8px;color:var(--muted-foreground);background:var(--background);border:1px solid var(--border);border-radius:6px;text-align:left;font-size:12px}
-.search button{display:inline-flex;align-items:center;padding:0;border:0;background:transparent;color:inherit}
-.search input{border:0;background:transparent;min-height:30px;padding:0;font-size:12px;outline:none}
-.search:focus-within{border-color:var(--ring)}
-.search kbd{margin-left:auto;white-space:nowrap;font:10px system-ui;color:var(--muted-foreground)}
+.search{position:relative;flex-shrink:0;padding:12px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}
+.search button{position:absolute;right:20px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;padding:0;border:0;background:transparent;color:var(--muted-foreground)}
+.search input{padding-right:64px}
+
+.search kbd{position:absolute;right:44px;top:50%;transform:translateY(-50%);white-space:nowrap;font:10px system-ui;color:var(--muted-foreground);pointer-events:none}
 aside nav{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
 aside nav button{flex-shrink:0}
-.group{font-size:10px;color:var(--muted-foreground);padding:12px 10px 4px;font-weight:500;text-transform:uppercase;letter-spacing:.04em}
+.group{font-size:10px;line-height:14px;color:var(--muted-foreground);padding:0 12px 4px;font-weight:500;text-transform:uppercase;letter-spacing:.025em}
 nav button,.tab{display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;color:var(--text);border-radius:7px;padding:8px 10px;font:inherit}
 aside nav button{display:flex;align-items:center;gap:8px;border:0;border-radius:0;background:transparent}
 aside nav button:hover{background:var(--muted);color:var(--foreground)}
@@ -51,14 +46,6 @@ nav svg,.search svg,.tab svg{width:17px;height:17px;flex:none;stroke:currentColo
 .theme-options button{border:0;background:transparent;color:var(--muted-foreground);border-radius:5px;padding:4px 8px}
 .theme-options button[aria-pressed="true"]{background:var(--hover);color:var(--text)}
 .menu-item{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;color:var(--text);text-decoration:none;text-align:left;padding:8px;border-radius:7px}
-:root[data-theme="light"]{
- color-scheme:light;
- --background:#ffffff;--sidebar:#f3f3f3;--card:#f6f6f6;
- --foreground:#2b2b2b;--muted-foreground:#595959;--border:#d8d8d8;
- --muted:#f0f0f0;--input:#d8d8d8;--primary:#2b2b2b;--primary-foreground:#ffffff;
- --accent:#eeeeee;--accent-foreground:#2b2b2b;--ring:#2b2b2b;
- --success:#1a7f37;--warning:#9a6700;--info:#0969da;--destructive:#d32f2f;
-}
 :root[data-theme="light"] input,:root[data-theme="light"] textarea,:root[data-theme="light"] select{background:var(--background)}
 .sidefoot small{display:block;color:var(--muted-foreground);font-size:12px}
 .workspace{margin:12px 12px 12px 0;min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden}
@@ -66,7 +53,7 @@ nav svg,.search svg,.tab svg{width:17px;height:17px;flex:none;stroke:currentColo
 .tab{position:relative;border-radius:0;color:var(--muted-foreground);height:53px;padding:0 10px}
 .tab[aria-selected="true"]{color:var(--text)}
 .tab[aria-selected="true"]:after{position:absolute;content:"";height:2px;background:var(--ring);bottom:0;left:0;right:0}
-main{max-width:none;padding:48px 24px 24px}
+main{max-width:none;padding:24px}
 header{margin-bottom:24px}
 h1{font-size:14px;line-height:1.4;margin:0 0 4px;font-weight:500}
 header p{font-size:12px;line-height:20px}
