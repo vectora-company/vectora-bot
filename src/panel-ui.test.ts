@@ -29,9 +29,9 @@ describe("panel interface", () => {
     expect(() => new Script(script!)).not.toThrow();
   });
 
-  it("includes the instance menu and all three theme choices", () => {
+  it("includes the instance menu and light/dark theme choices", () => {
     expect(PANEL_HTML).toContain('aria-controls="instanceMenu"');
-    for (const theme of ["light", "dark", "system"]) {
+    for (const theme of ["light", "dark"]) {
       expect(PANEL_HTML).toContain(`data-theme-choice="${theme}"`);
     }
     expect(PANEL_HTML).toContain('id="signOut"');
@@ -57,5 +57,15 @@ describe("panel interface", () => {
     }
     expect(panelLocale("pt-BR")).toBe("pt");
     expect(panelLocale("unknown")).toBe("pt");
+  });
+});
+
+// settings estilo Vectora: seções presentes na página
+import { PANEL_HTML as HTML_SETTINGS } from "./panel-ui.js";
+describe("settings sections", () => {
+  it("has general user providers storage memories", () => {
+    for (const view of ["generalPage","userPage","providersPage","storagePage","memoriesPage"])
+      expect(HTML_SETTINGS).toContain(`data-view="${view}"`);
+    expect(HTML_SETTINGS).not.toContain('data-theme-choice="system"');
   });
 });

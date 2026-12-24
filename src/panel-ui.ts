@@ -16,7 +16,7 @@ export function renderPanel(locale: Locale): string {
 <title>${t("panel_title")}</title>
 <link rel="icon" href="/assets/favicon.ico">
 <style>
-:root{color-scheme:dark;--bg:#151718;--side:#1b1d1e;--panel:#17191a;--surface:#242728;--line:#333638;--text:#ededed;--muted:#a9adaf;--accent:#f28b45;--hover:#292c2e}
+:root{color-scheme:dark;--bg:#1d1d1d;--side:#1f1f1f;--panel:#1d1d1d;--surface:#262626;--line:#383838;--text:#ededed;--muted:#a9adaf;--accent:#4da3ff;--hover:#2c2c2c}
 *{box-sizing:border-box}
 body{margin:0;background:var(--side);color:var(--text);font:14px/1.45 Inter,system-ui,-apple-system,sans-serif}
 button,input,textarea,select{font:inherit}
@@ -89,6 +89,9 @@ dialog::backdrop{background:#0008}
 <nav>
 <div class="group">${t("monitoring")}</div>
 <button data-page="overview" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>${t("overview")}</button>
+<div class="group">${t("preferences")}</div>
+<button data-page="generalPage">${t("general")}</button>
+<button data-page="userPage">${t("user")}</button>
 <div class="group">${t("settings")}</div>
 <button data-page="persona"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>${t("persona")}</button>
 <button data-page="provider"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>${t("models")}</button>
@@ -96,6 +99,9 @@ dialog::backdrop{background:#0008}
 <button data-page="repositoriesPage"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>${t("repositories")}</button>
 <button data-page="accountPage"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>${t("account")}</button>
 <button data-page="integrationsPage"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M11 5l2-2a4 4 0 0 1 6 6l-2 2M13 19l-2 2a4 4 0 0 1-6-6l2-2"/></svg>${t("integrations")}</button>
+<button data-page="providersPage">${t("providers")}</button>
+<button data-page="memoriesPage">${t("memories")}</button>
+<button data-page="storagePage">${t("storage")}</button>
 <button data-page="policy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM8 12l3 3 5-6"/></svg>${t("policy")}</button>
 </nav>
 <div class="sidefoot">
@@ -105,7 +111,6 @@ dialog::backdrop{background:#0008}
 <div class="theme-row">${t("theme")}<div class="theme-options" role="group" aria-label="${t("theme")}">
 <button type="button" data-theme-choice="light" title="${t("light")}">☼</button>
 <button type="button" data-theme-choice="dark" title="${t("dark")}">☾</button>
-<button type="button" data-theme-choice="system" title="${t("system")}">▣</button>
 </div></div>
 <hr class="menu-divider">
 <button class="menu-item" id="preferences">⚙ &nbsp; ${t("preferences")}</button>
@@ -147,7 +152,7 @@ dialog::backdrop{background:#0008}
 <section class="card" data-view="provider" hidden><h2>${t("models")}</h2>
 <label>${t("provider_url")} <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
 <label>${t("model")} <input id="providerModel"></label>
-<p class="muted">${t("credentials")}</p></section>
+<label>${t("embeddings")} <input id="embeddings"></label><label>${t("transcription")} <input id="transcription"></label><p class="muted">${t("credentials")}</p></section>
 <section class="card" data-view="channelsPage" hidden><h2>${t("channels")}</h2>
 <p class="muted">${t("channel_restart")}</p><div id="channels"></div></section>
 <section class="card" data-view="repositoriesPage" hidden><h2>${t("repositories")}</h2>
@@ -156,6 +161,26 @@ dialog::backdrop{background:#0008}
 <h2 style="padding:15px 16px 0">${t("repo_overrides")}</h2>
 <p class="muted">${t("repo_overrides_desc")}</p>
 <div id="repoOverrides"></div></section>
+<section class="card" data-view="generalPage" hidden><h2>${t("general")}</h2>
+<label>${t("appearance")} · ${t("theme")} <select id="themeSelect"><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select></label>
+<label>${t("timezone")} <input id="timezone"></label>
+<label>${t("language")} <input id="generalLanguage"></label></section>
+<section class="card" data-view="userPage" hidden><h2>${t("user")}</h2>
+<label>${t("operator_name")} <input id="operatorName"></label>
+<label>${t("approval_users")} <textarea id="approvalUsers" rows="4"></textarea></label></section>
+<section class="card" data-view="providersPage" hidden><h2>${t("providers")}</h2>
+<label>${t("profiles")} <textarea id="providerProfiles" rows="6"></textarea></label>
+<label>${t("fallback")} <input id="providerFallback"></label>
+<p class="muted">llama.cpp · Ollama · Docker Model Runner · Hugging Face · OpenRouter · 9router</p></section>
+<section class="card" data-view="storagePage" hidden><h2>${t("storage")}</h2>
+<label>${t("retention_days")} <input id="storageRetention" type="number" min="1"></label>
+<p class="muted">${t("backup_cli")}</p><div id="storageStats" class="muted">${t("loading")}</div></section>
+<section class="card" data-view="memoriesPage" hidden><h2>${t("memories")}</h2>
+<label>${t("memory_enabled")} <input id="memoryEnabled" type="checkbox"></label>
+<label>${t("retention_days")} <input id="memoryRetention" type="number" min="1"></label>
+<label>${t("search_memory")} <input id="memorySearch"></label>
+<div id="memoryList" class="muted" style="padding:12px 16px"></div>
+<p style="padding:0 16px 12px"><button class="menu-item" id="clearMemories" type="button">${t("clear_memories")}</button></p></section>
 <section class="card" data-view="policy" hidden><h2>${t("policy")}</h2>
 <label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
 <label>${t("daily_tokens")} <input id="tokensPerDay" type="number" min="1" placeholder="${t("unlimited")}"></label>
@@ -192,7 +217,10 @@ const pages={
  repositoriesPage:[labels.repositories,labels.repositories_desc],
  policy:[labels.policy,labels.policy_desc],
  accountPage:[labels.account,labels.account_desc],
- integrationsPage:[labels.integrations,labels.integrations_desc]
+ integrationsPage:[labels.integrations,labels.integrations_desc],
+ generalPage:[labels.general,labels.general_desc], userPage:[labels.user,labels.user_desc],
+ providersPage:[labels.providers,labels.providers_desc], storagePage:[labels.storage,labels.storage_desc],
+ memoriesPage:[labels.memories,labels.memories_desc]
 };
 function navigate(next){
  if(!pages[next])return;
@@ -203,6 +231,8 @@ function navigate(next){
  });
  document.querySelectorAll("[data-tab]").forEach(el=>el.setAttribute("aria-selected",String(el.dataset.tab===(next==="overview"?"overview":"settings"))));
  $("save").hidden=["overview","accountPage","integrationsPage"].includes(next);$("message").textContent="";
+ if(next==="storagePage")loadStorage().catch(()=>{});
+ if(next==="memoriesPage")loadMemories().catch(()=>{});
 }
 document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
 document.querySelectorAll("[data-tab]").forEach(el=>el.onclick=()=>navigate(el.dataset.tab==="overview"?"overview":"persona"));
@@ -213,18 +243,18 @@ toggle.onclick=()=>{menu.hidden=!menu.hidden;toggle.setAttribute("aria-expanded"
 document.addEventListener("click",e=>{if(!menu.contains(e.target)&&!toggle.contains(e.target))closeMenu()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
 const media=matchMedia("(prefers-color-scheme: light)");
-let theme="system";
-try{theme=localStorage.getItem("vectora-panel-theme")||"system"}catch{}
+let theme="dark";
+try{theme=localStorage.getItem("vectora-panel-theme")||"dark"}catch{}
 function applyTheme(){
- if(!["light","dark","system"].includes(theme))theme="system";
- document.documentElement.dataset.theme=theme==="system"?(media.matches?"light":"dark"):theme;
+ if(!["light","dark"].includes(theme))theme="dark";
+ document.documentElement.dataset.theme=theme;
  document.querySelectorAll("[data-theme-choice]").forEach(el=>el.setAttribute("aria-pressed",String(el.dataset.themeChoice===theme)));
 }
 document.querySelectorAll("[data-theme-choice]").forEach(el=>el.onclick=()=>{
  theme=el.dataset.themeChoice;try{localStorage.setItem("vectora-panel-theme",theme)}catch{}applyTheme();
 });
-media.addEventListener("change",applyTheme);applyTheme();
-$("preferences").onclick=()=>{closeMenu();$("locale").focus()};
+applyTheme();
+$("preferences").onclick=()=>{closeMenu();navigate("generalPage")};
 $("signOut").onclick=async()=>{
  try{await api("/api/logout",{method:"POST"});csrf="";config=null;closeMenu();
   $("locked").hidden=false;
@@ -256,6 +286,15 @@ function fill(){
  $("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;
  $("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;
  $("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";
+ $("themeSelect").value=config.preferences?.theme||"dark";theme=$("themeSelect").value;applyTheme();
+ $("timezone").value=config.preferences?.timezone||"";$("generalLanguage").value=config.language;
+ $("operatorName").value=config.user?.operatorName||"";$("approvalUsers").value=(config.user?.approvalUsers||[]).join("\\n");
+ $("providerProfiles").value=(config.provider.profiles||[]).map(x=>[x.name,x.protocol,x.provider||"",x.baseUrl||"",x.model].join("|")).join("\\n");
+ $("providerFallback").value=(config.provider.fallback||[]).join(", ");
+ const media=x=>[x?.baseUrl||"",x?.model||"",x?.protocol||""].join("|");
+ $("embeddings").value=media(config.embeddings);$("transcription").value=media(config.transcription);
+ $("storageRetention").value=config.storage?.retentionDays||"";
+ $("memoryEnabled").checked=config.memory?.enabled!==false;$("memoryRetention").value=config.memory?.retentionDays||"";
  repoDraft=structuredClone(config.repositoryOverrides||{});
  previousNames=new Set(config.repositories.names.map(x=>x.toLowerCase()));
  renderRepoOverrides();
@@ -324,6 +363,17 @@ $("settings").onsubmit=async e=>{
   next.provider={...next.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};
   next.language=$("language").value;next.repositories={mode:$("repositoriesMode").value,names:lines($("repositories").value)};
   next.rules=$("rules").value;
+ next.language=$("generalLanguage").value||next.language;
+ next.preferences={theme:$("themeSelect").value,timezone:$("timezone").value};
+ next.user={operatorName:$("operatorName").value,approvalUsers:lines($("approvalUsers").value)};
+ next.memory={enabled:$("memoryEnabled").checked,retentionDays:Number($("memoryRetention").value)||undefined};
+ next.storage={retentionDays:Number($("storageRetention").value)||undefined};
+ next.provider.profiles=lines($("providerProfiles").value).map(line=>{const [name,protocol,provider,baseUrl,model]=line.split("|").map(x=>x.trim());
+  return {name,protocol:protocol||"open_ai_compatible",...(provider?{provider}:{}),...(baseUrl?{baseUrl}:{}),model}});
+ next.provider.fallback=$("providerFallback").value.split(",").map(x=>x.trim()).filter(Boolean);
+ const parseMedia=value=>{const [baseUrl,model,protocol]=value.split("|").map(x=>x.trim());
+  return {...(baseUrl?{baseUrl}:{}),...(model?{model}:{}),...(protocol?{protocol}:{})}};
+ next.embeddings=parseMedia($("embeddings").value);next.transcription=parseMedia($("transcription").value);
   next.repositoryOverrides=structuredClone(repoDraft);
   next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
   document.querySelectorAll("[data-channel]").forEach(el=>next.channels[el.dataset.channel].enabled=el.checked);
@@ -333,6 +383,27 @@ $("settings").onsubmit=async e=>{
  }catch(e){$("message").textContent=labels.save_error+": "+e.message}
 };
 
+async function loadStorage(){
+ const data=await api("/api/storage");const box=$("storageStats");box.replaceChildren();
+ const rows=[[labels.database,data.database],[labels.config_file,data.config],[labels.credentials_file,data.credentials]];
+ for(const [name,file] of rows){const p=document.createElement("p");p.textContent=name+" · "+file.path+" · "+file.bytes+" B";box.append(p)}
+ const schema=document.createElement("p");schema.textContent=labels.schema+" "+data.schemaVersion;box.append(schema);
+ for(const table of data.tables){const p=document.createElement("p");p.textContent=table.name+" · "+table.rows+" "+labels.rows;box.append(p)}
+}
+async function loadMemories(){
+ const data=await api("/api/memories?q="+encodeURIComponent($("memorySearch").value));
+ const box=$("memoryList");box.replaceChildren();
+ if(!data.memories.length){box.textContent=labels.no_memories;return}
+ for(const item of data.memories){
+  const row=document.createElement("p");row.textContent=(item.channel||"")+" · "+(item.user||"")+" · "+item.text;
+  const del=document.createElement("button");del.type="button";del.className="menu-item";del.style.width="auto";
+  del.textContent=labels.delete;del.onclick=async()=>{await api("/api/memories",{method:"DELETE",
+   body:JSON.stringify({session:item.session,callId:item.callId})});loadMemories()};
+  box.append(row,del);
+ }
+}
+$("memorySearch").oninput=()=>loadMemories().catch(()=>{});
+$("clearMemories").onclick=async()=>{await api("/api/memories",{method:"DELETE",body:JSON.stringify({all:true})});loadMemories()};
 let account=null, integrations=[];
 async function loadAccount(){
  account=await api("/api/account");
