@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -234,5 +234,149 @@ describe("providers e decision ligados à Engine", () => {
       method: "DELETE", headers: { Cookie: cookie, "X-Vectora-CSRF": csrf } });
     expect(((await removed.json()) as { presets: Record<string, boolean> })
       .presets.openrouter).toBe(false);
+  });
+});
+
+describe("login social GitHub/Google e usuário no rodapé", () => {
+  it("mock 202->200 persiste cofre 0600, libera gate e expõe nome/email/avatar sem segredo", async () => {
+    delete process.env.VECTORA_TOKEN;
+    const dir = mkdtempSync(join(tmpdir(), "vectora-panel-social-"));
+    const starts: { claimHash?: string; returnTo?: string }[] = [];
+    let resultCalls = 0;
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith("/auth/oauth/providers"))
+        return Response.json({ providers: ["github", "google", "outro"] });
+      if (path.endsWith("/auth/oauth/github/start")) {
+        starts.push(JSON.parse(String(init?.body)));
+        return Response.json({ state: "state-social",
+          authorizationUrl: "https://github.com/login/oauth/authorize", expiresIn: 300 });
+      }
+      if (path.includes("/auth/oauth/github/result/")) {
+        const body = JSON.parse(String(init?.body)) as { verifier: string };
+        expect(body.verifier).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
+        resultCalls++;
+        if (resultCalls === 1) return new Response("{}", { status: 202 });
+        return Response.json({ provider: "github", session_token: "session-secret",
+          expires_at: "2027-01-01T00:00:00Z", vectora_token: "vectora-secret",
+          created: true, linked: false,
+          user: { id: "u1", email: "bruno@example.com", full_name: "Bruno Soares",
+            avatar_url: "https://avatars.example.com/bruno.png", country: "BR",
+            language: "pt", email_verified: true, role: "user" } });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const base = await setup("127.0.0.1", { fetch: fetcher }, dir);
+    delete process.env.VECTORA_TOKEN;
+    const first = await login(base);
+    const headers = { Cookie: first.cookie, "Content-Type": "application/json",
+      "X-Vectora-CSRF": first.csrf };
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(401);
+    expect(await (await fetch(`${base}/api/account/oauth/providers`, { headers })).json())
+      .toEqual({ providers: ["github", "google"] });
+    const started = await fetch(`${base}/api/account/oauth/github/start`,
+      { method: "POST", headers });
+    expect(started.status).toBe(200);
+    expect(starts[0]?.claimHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(starts[0]?.returnTo).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/);
+    const pending = await fetch(`${base}/api/account/oauth/github/result/state-social`,
+      { method: "POST", headers });
+    expect(pending.status).toBe(202);
+    const done = await fetch(`${base}/api/account/oauth/github/result/state-social`,
+      { method: "POST", headers });
+    expect(done.status).toBe(200);
+    const doneBody = await done.text();
+    expect(doneBody).not.toContain("session-secret");
+    expect(doneBody).not.toContain("vectora-secret");
+    expect(JSON.parse(doneBody)).toMatchObject({ flowStatus: "connected", created: true,
+      connected: true, name: "Bruno Soares", email: "bruno@example.com",
+      avatarUrl: "https://avatars.example.com/bruno.png", provider: "github" });
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(200);
+    const account = await (await fetch(`${base}/api/account`, { headers })).json();
+    expect(account).toMatchObject({ connected: true, name: "Bruno Soares",
+      email: "bruno@example.com" });
+    const vaultPath = join(dir, "vectora-bot-credentials.json");
+    const vault = JSON.parse(readFileSync(vaultPath, "utf8"));
+    expect(vault.account).toMatchObject({ email: "bruno@example.com",
+      name: "Bruno Soares", token: "vectora-secret", sessionToken: "session-secret",
+      provider: "github" });
+    if (process.platform !== "win32")
+      expect(statSync(vaultPath).mode & 0o777).toBe(0o600);
+    // Callback loopback não reflete parâmetros.
+    const callback = await (await fetch(`${base}/auth/callback?code=segredo`)).text();
+    expect(callback).toContain("Autorização recebida");
+    expect(callback).not.toContain("segredo");
+    // Logout volta ao gate/Wizard.
+    await fetch(`${base}/api/account/logout`, { method: "POST", headers });
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(401);
+    expect(await (await fetch(`${base}/api/account`, { headers })).json())
+      .toMatchObject({ connected: false, name: null, email: null });
+  });
+
+  it("erros do Services são repassados por código e providers fora não quebra email/senha", async () => {
+    delete process.env.VECTORA_TOKEN;
+    const fetcher = (async (url: string) => {
+      const path = String(url);
+      if (path.endsWith("/auth/oauth/providers"))
+        return new Response("{}", { status: 503 });
+      if (path.endsWith("/auth/oauth/google/start"))
+        return Response.json({ error: "provider_not_configured" }, { status: 503 });
+      if (path.endsWith("/auth/oauth/github/start"))
+        return Response.json({ state: "state-erro",
+          authorizationUrl: "https://github.com/login/oauth/authorize", expiresIn: 300 });
+      if (path.includes("/auth/oauth/github/result/"))
+        return Response.json({ error: "authorization_denied" }, { status: 400 });
+      if (path.endsWith("/license/agent-login"))
+        return Response.json({ token: "t", tier: "pro", status: "active" });
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const base = await setup("127.0.0.1", { fetch: fetcher });
+    delete process.env.VECTORA_TOKEN;
+    const first = await login(base);
+    const headers = { Cookie: first.cookie, "Content-Type": "application/json",
+      "X-Vectora-CSRF": first.csrf };
+    expect(await (await fetch(`${base}/api/account/oauth/providers`, { headers })).json())
+      .toEqual({ providers: [] });
+    const notConfigured = await fetch(`${base}/api/account/oauth/google/start`,
+      { method: "POST", headers });
+    expect(notConfigured.status).toBe(503);
+    expect(await notConfigured.json()).toEqual({ error: "provider_not_configured" });
+    await fetch(`${base}/api/account/oauth/github/start`, { method: "POST", headers });
+    const denied = await fetch(`${base}/api/account/oauth/github/result/state-erro`,
+      { method: "POST", headers });
+    expect(denied.status).toBe(400);
+    expect(await denied.json()).toEqual({ error: "authorization_denied" });
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(401);
+    // Email/senha segue funcionando; sem nome, rodapé usa o e-mail.
+    const byEmail = await fetch(`${base}/api/account/login`, { method: "POST", headers,
+      body: JSON.stringify({ email: "a@example.com", password: "secret" }) });
+    expect(byEmail.status).toBe(200);
+    expect(await byEmail.json()).toMatchObject({ connected: true,
+      email: "a@example.com", name: null, avatarUrl: null });
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(200);
+  });
+
+  it("cancelamento encerra o fluxo social sem liberar o gate", async () => {
+    delete process.env.VECTORA_TOKEN;
+    const fetcher = (async (url: string) => {
+      if (String(url).endsWith("/auth/oauth/github/start"))
+        return Response.json({ state: "state-cancel",
+          authorizationUrl: "https://github.com/login/oauth/authorize", expiresIn: 300 });
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const base = await setup("127.0.0.1", { fetch: fetcher });
+    delete process.env.VECTORA_TOKEN;
+    const first = await login(base);
+    const headers = { Cookie: first.cookie, "Content-Type": "application/json",
+      "X-Vectora-CSRF": first.csrf };
+    await fetch(`${base}/api/account/oauth/github/start`, { method: "POST", headers });
+    const cancelled = await fetch(`${base}/api/account/oauth/github/cancel/state-cancel`,
+      { method: "POST", headers });
+    expect(await cancelled.json()).toEqual({ status: "cancelled" });
+    const after = await fetch(`${base}/api/account/oauth/github/result/state-cancel`,
+      { method: "POST", headers });
+    expect(after.status).toBe(404);
+    expect(await after.json()).toEqual({ error: "invalid_transaction" });
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(401);
   });
 });

@@ -93,8 +93,12 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!menu.hidden){close
 $("preferences").onclick=()=>{closeMenu();navigate("generalPage")};
 $("signOut").onclick=async()=>{
  if(Object.keys(drafts).some(pending)&&!confirm(labels.discard_question))return;
- try{await api("/api/logout",{method:"POST"});Object.keys(drafts).forEach(k=>delete drafts[k]);
- document.querySelectorAll('input[type="password"]').forEach(el=>el.value="");csrf="";snapshot=null;closeMenu();$("locked").hidden=false}
+ try{await api("/api/account/logout",{method:"POST"});
+ Object.keys(drafts).forEach(k=>delete drafts[k]);
+ document.querySelectorAll('input[type="password"]').forEach(el=>el.value="");
+ snapshot=null;closeMenu();await loadAccount();await loadOAuthProviders();
+ if(!account.connected){$("wizard").hidden=false;$("wizardEmail").focus()}
+ else notice(labels.account_connected)}
  catch(e){notice(e.message)}
 };
 $("reconnect").onclick=()=>{$("locked").hidden=true;connect()};
@@ -561,8 +565,9 @@ setInterval(()=>{if(csrf)refreshHealth()},10000);
 async function connect(){
  try{
   const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
-  account=await api("/api/account");
-  if(!account.connected){$("wizard").hidden=false;$("wizardEmail").focus();return}
+  account=await api("/api/account");renderAccountIdentity();
+  await loadOAuthProviders();
+  if(!account.connected){$("wizard").hidden=false;resumeOAuth();$("wizardEmail").focus();return}
   $("wizard").hidden=true;
   const data=await api("/api/config");snapshot=data.config;revisions=data.revisions;
   const s=await api("/api/status");renderHealth(s.health);$("version").textContent=s.version;
@@ -581,11 +586,29 @@ async function loadStorage(){
  summary(box,[[labels.database,data.database],[labels.config_file,data.config],[labels.credentials_file,data.credentials]]
  .map(([name,file])=>name+" "+String.fromCodePoint(183)+" "+file.path+" "+String.fromCodePoint(183)+" "+file.bytes+" B"),"");
 }
+function renderAccountIdentity(){
+ const display=account?.name||account?.email||(account?.connected?labels.account:labels.loading);
+ const secondary=account?.name&&account?.email?account.email:"";
+ const initials=(account?.name?account.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("")
+  :(account?.email||display)[0]||"").toUpperCase();
+ document.querySelectorAll("[data-account-name]").forEach(el=>el.textContent=display);
+ document.querySelectorAll("[data-account-email]").forEach(el=>el.textContent=secondary);
+ document.querySelectorAll("[data-account-plan]").forEach(el=>
+  el.textContent=account?.tier?labels.plan+" "+String.fromCodePoint(183)+" "+account.tier:(account?.status||""));
+ document.querySelectorAll("[data-account-avatar]").forEach(el=>{
+  el.replaceChildren();
+  if(account?.avatarUrl){const img=document.createElement("img");img.src=account.avatarUrl;
+   img.alt="";img.referrerPolicy="no-referrer";
+   img.onerror=()=>{el.replaceChildren();el.textContent=initials};el.append(img)}
+  else el.textContent=initials;
+ });
+}
 async function loadAccount(){
- account=await api("/api/account");
+ account=await api("/api/account");renderAccountIdentity();
  const el=$("accountStatus");
  if(account.connected){
-  el.textContent=labels.account_connected+(account.email?" "+String.fromCodePoint(183)+" "+account.email:"")+(account.tier?" "+String.fromCodePoint(183)+" "+account.tier:"");
+  el.textContent=[labels.account_connected,account.name,account.email,account.tier]
+   .filter(Boolean).join(" "+String.fromCodePoint(183)+" ");
   $("accountLogin").hidden=true;$("accountDisconnect").hidden=false;
  }else{
   el.textContent=labels.not_connected;
@@ -623,9 +646,92 @@ $("accountTokenConnect").onclick=async()=>{
 };
 $("accountDisconnect").onclick=async()=>{
  try{await api("/api/account/logout",{method:"POST"});await loadAccount();
-  if(!account.connected){snapshot=null;$("wizard").hidden=false}}
+  if(!account.connected){snapshot=null;await loadOAuthProviders();$("wizard").hidden=false}}
  catch(e){$("message").textContent=labels.connection_error+": "+e.message}
 };
+let oauthProviders=[],oauthFlow=null;
+function oauthErrorText(code){return labels["oauth_error_"+code]||labels.oauth_error_generic}
+function renderOAuthButtons(){
+ document.querySelectorAll("[data-oauth-buttons]").forEach(box=>{
+  let any=false;
+  box.querySelectorAll("[data-oauth-provider]").forEach(button=>{
+   const show=oauthProviders.includes(button.dataset.oauthProvider);
+   button.hidden=!show;if(show)any=true;
+  });
+  box.hidden=!any;
+ });
+}
+async function loadOAuthProviders(){
+ try{const data=await api("/api/account/oauth/providers");
+  oauthProviders=Array.isArray(data.providers)?data.providers:[]}
+ catch{oauthProviders=[]}
+ renderOAuthButtons();return oauthProviders;
+}
+function setOAuthBusy(context,busy,message){
+ document.querySelectorAll('[data-oauth-context="'+context+'"]').forEach(button=>button.disabled=busy);
+ const status=document.querySelector('[data-oauth-status="'+context+'"]');
+ if(status){status.textContent=message||"";status.hidden=!message}
+ const cancel=document.querySelector('[data-oauth-cancel="'+context+'"]');
+ if(cancel)cancel.hidden=!busy;
+}
+function showOAuthError(context,text){
+ setOAuthBusy(context,false,text);
+ if(context==="wizard")$("wizardError").textContent=text;else notice(text);
+}
+function clearOAuthPending(){try{sessionStorage.removeItem("vectora-oauth-pending")}catch{}}
+async function pollOAuth(){
+ const flow=oauthFlow;if(!flow)return;
+ while(!flow.cancelled&&Date.now()<flow.expiresAt){
+  try{
+   const result=await api("/api/account/oauth/"+flow.provider+"/result/"+flow.state,{method:"POST"});
+   if(result.flowStatus==="connected"){
+    clearOAuthPending();oauthFlow=null;setOAuthBusy(flow.context,false);
+    account=result;adoptIdentity(result.identity,result.csrf);renderAccountIdentity();
+    $("wizardError").textContent="";$("wizard").hidden=true;await connect();return;
+   }
+  }catch(e){
+   if(flow.cancelled)return;
+   clearOAuthPending();oauthFlow=null;showOAuthError(flow.context,oauthErrorText(e.message));return;
+  }
+  await new Promise(resolve=>setTimeout(resolve,1500));
+ }
+ if(flow.cancelled)return;
+ clearOAuthPending();oauthFlow=null;showOAuthError(flow.context,labels.oauth_timeout);
+}
+async function startOAuth(provider,context){
+ if(oauthFlow)return;
+ const popup=window.open("","_blank");if(popup)popup.opener=null;
+ setOAuthBusy(context,true,labels.oauth_waiting);
+ if(context==="wizard")$("wizardError").textContent="";
+ try{
+  const started=await api("/api/account/oauth/"+provider+"/start",{method:"POST"});
+  oauthFlow={provider,state:started.state,context,
+   expiresAt:Date.now()+(started.expiresIn||300)*1000,cancelled:false};
+  try{sessionStorage.setItem("vectora-oauth-pending",JSON.stringify(oauthFlow))}catch{}
+  if(popup){popup.location.href=started.authorizationUrl;await pollOAuth()}
+  else window.location.href=started.authorizationUrl;
+ }catch(e){popup?.close();showOAuthError(context,oauthErrorText(e.message))}
+}
+function resumeOAuth(){
+ if(oauthFlow)return;
+ let pending=null;
+ try{pending=JSON.parse(sessionStorage.getItem("vectora-oauth-pending")||"null")}catch{}
+ if(!pending?.state||!pending.provider||pending.expiresAt<=Date.now()){clearOAuthPending();return}
+ oauthFlow={...pending,cancelled:false};
+ setOAuthBusy(oauthFlow.context,true,labels.oauth_waiting);
+ pollOAuth();
+}
+document.querySelectorAll("[data-oauth-provider]").forEach(button=>
+ button.onclick=()=>startOAuth(button.dataset.oauthProvider,button.dataset.oauthContext));
+document.querySelectorAll("[data-oauth-cancel]").forEach(button=>{
+ button.onclick=async()=>{
+  const flow=oauthFlow;if(!flow)return;
+  flow.cancelled=true;oauthFlow=null;clearOAuthPending();
+  try{await api("/api/account/oauth/"+flow.provider+"/cancel/"+flow.state,{method:"POST"})}catch{}
+  showOAuthError(flow.context,labels.oauth_cancelled);
+ };
+});
+
 function renderChannels(data){
  const box=$("channels");box.replaceChildren();
  const q=$("integrationSearch").value.toLocaleLowerCase().trim();

@@ -17,6 +17,7 @@ import { applyConfigPatch, ConfigConflict, revisions, type ConfigPatch } from ".
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
 import { panelLocale, renderPanel } from "./panel-ui.js";
+import { m } from "./paraglide/messages.js";
 import {
   CredentialVault, INTEGRATIONS, ServicesClient, ServicesError,
   integrationById, oauthTokenVariable,
@@ -39,6 +40,7 @@ export interface PanelOptions {
 }
 interface Session { csrf: string; expires: number; identity: string; account?: string; bearer?: boolean }
 interface OAuthJob { provider: string; status: string; expires: number; owner: string; verifier: string }
+interface AccountOAuthJob { provider: "github" | "google"; expires: number; owner: string; verifier: string }
 const KNOWN_CHANNELS = new Set(["telegram", "slack", "discord", "whatsapp"]);
 const MAX_PANEL_SESSIONS = 32;
 
@@ -49,6 +51,7 @@ export class ControlPanel {
   readonly server: Server;
   private readonly sessions = new Map<string, Session>();
   private readonly oauthJobs = new Map<string, OAuthJob>();
+  private readonly accountOAuthJobs = new Map<string, AccountOAuthJob>();
   private closed = false;
   private readonly operatorIdentity: string;
   private providersCache: { at: number; providers: Set<string> } | undefined;
@@ -90,7 +93,7 @@ export class ControlPanel {
     response.setHeader("X-Frame-Options", "DENY");
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("Content-Security-Policy",
-      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   }
   private json(response: ServerResponse, status: number, value: unknown): void {
     this.headers(response, "application/json; charset=utf-8");
@@ -208,10 +211,14 @@ export class ControlPanel {
   private accountStatus(): unknown {
     const account = this.vault().load().account;
     if (account) return { connected: true, email: account.email ?? null,
+      name: account.name ?? null, avatarUrl: account.avatarUrl ?? null,
+      provider: account.provider ?? null,
       tier: account.tier ?? null, status: account.status ?? null, source: "panel" };
     if (process.env.VECTORA_TOKEN?.trim())
-      return { connected: true, email: null, tier: null, status: null, source: "environment" };
-    return { connected: false, email: null, tier: null, status: null, source: null };
+      return { connected: true, email: null, name: null, avatarUrl: null,
+        provider: null, tier: null, status: null, source: "environment" };
+    return { connected: false, email: null, name: null, avatarUrl: null,
+      provider: null, tier: null, status: null, source: null };
   }
   private async integrationsStatus(): Promise<unknown> {
     const vault = this.vault().load();
@@ -406,6 +413,19 @@ export class ControlPanel {
       this.headers(response, "text/html; charset=utf-8");
       response.writeHead(200).end(renderPanel(locale)); return;
     }
+    if (request.method === "GET" && url.pathname === "/auth/callback") {
+      const locale = panelLocale(request.headers["accept-language"]?.split(",")[0]?.split(";")[0]);
+      const title = m.oauth_callback_title({}, { locale });
+      const desc = m.oauth_callback_desc({}, { locale });
+      const back = m.oauth_back_to_panel({}, { locale });
+      this.headers(response, "text/html; charset=utf-8");
+      response.writeHead(200).end(`<!doctype html><html lang="${locale}"><head>` +
+        `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+        `<title>${title}</title></head><body><main><h1>${title}</h1><p>${desc}</p>` +
+        `<p><a href="/">${back}</a></p></main>` +
+        `<script>try{window.close()}catch(e){}</script></body></html>`);
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/session") {
       // A sessão automática só existe no listener de loopback. Rejeita
       // origens externas e Host arbitrário para impedir DNS rebinding.
@@ -446,6 +466,10 @@ export class ControlPanel {
     // Wizard (status da conta, login email/senha, login por token, logout).
     const accountRoute = url.pathname === "/api/account" ||
       url.pathname === "/api/account/login" || url.pathname === "/api/account/token" ||
+      url.pathname === "/api/account/logout" ||
+      url.pathname === "/api/account/oauth/providers" ||
+      /^\/api\/account\/oauth\/(github|google)\/(start|result\/[A-Za-z0-9_-]+|cancel\/[A-Za-z0-9_-]+)$/
+        .test(url.pathname) ||
       url.pathname === "/api/logout";
     if (!accountRoute && !this.accountConnected())
       return this.json(response, 401, { error: "account_required" });
@@ -519,7 +543,10 @@ export class ControlPanel {
         return this.json(response, 422, { error: "credenciais incompletas" });
       try {
         const login = await this.services().accountLogin(email, password);
-        this.vault().update((vault) => { vault.account = { email, token: login.token,
+        this.vault().update((vault) => { vault.account = {
+          email: login.email ?? email, token: login.token,
+          ...(login.name ? { name: login.name } : {}),
+          ...(login.avatarUrl ? { avatarUrl: login.avatarUrl } : {}),
           ...(login.tier ? { tier: login.tier } : {}),
           ...(login.status ? { status: login.status } : {}) }; });
         session.account = email;
@@ -540,11 +567,15 @@ export class ControlPanel {
       try {
         const license = await this.services().validateToken(token);
         this.vault().update((vault) => { vault.account = { token,
+          ...(license.email ? { email: license.email } : {}),
+          ...(license.name ? { name: license.name } : {}),
+          ...(license.avatarUrl ? { avatarUrl: license.avatarUrl } : {}),
           ...(license.tier ? { tier: license.tier } : {}),
           ...(license.status ? { status: license.status } : {}) }; });
-        delete session.account;
-        session.identity = this.sessionIdentity("token:" +
-          createHash("sha256").update(token).digest("hex"));
+        if (license.email) session.account = license.email;
+        else delete session.account;
+        session.identity = this.sessionIdentity(license.email ?? ("token:" +
+          createHash("sha256").update(token).digest("hex")));
         return this.json(response, 200, { ...(this.accountStatus() as object),
           csrf: session.csrf, identity: session.identity });
       } catch (error) {
@@ -560,6 +591,68 @@ export class ControlPanel {
       session.identity = this.sessionIdentity();
       return this.json(response, 200, { ...(this.accountStatus() as object),
         csrf: session.csrf, identity: session.identity });
+    }
+    if (request.method === "GET" && url.pathname === "/api/account/oauth/providers")
+      return this.json(response, 200,
+        { providers: await this.services().authOAuthProviders() });
+    const accountOAuthMatch =
+      /^\/api\/account\/oauth\/(github|google)\/(start|result\/([A-Za-z0-9_-]+)|cancel\/([A-Za-z0-9_-]+))$/
+        .exec(url.pathname);
+    if (accountOAuthMatch && request.method === "POST") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const provider = accountOAuthMatch[1] as "github" | "google";
+      const action = accountOAuthMatch[2]!;
+      try {
+        if (action === "start") {
+          for (const [state, job] of this.accountOAuthJobs)
+            if (job.expires <= this.now()) this.accountOAuthJobs.delete(state);
+          const address = this.server.address();
+          const host = request.headers.host ?? "";
+          const loopback = address && typeof address !== "string" &&
+            (host === `127.0.0.1:${address.port}` || host === `localhost:${address.port}`);
+          const started = await this.services().authOAuthStart(provider,
+            loopback ? `http://${host}/auth/callback` : undefined);
+          this.accountOAuthJobs.set(started.state, { provider,
+            expires: this.now() + started.expiresIn * 1000,
+            owner: session.identity, verifier: started.verifier });
+          return this.json(response, 200, { state: started.state,
+            authorizationUrl: started.authorizationUrl, expiresIn: started.expiresIn });
+        }
+        const state = (accountOAuthMatch[3] ?? accountOAuthMatch[4])!;
+        const job = this.accountOAuthJobs.get(state);
+        if (!job || job.provider !== provider || job.owner !== session.identity)
+          return this.json(response, 404, { error: "invalid_transaction" });
+        if (action.startsWith("cancel/")) {
+          this.accountOAuthJobs.delete(state);
+          return this.json(response, 200, { status: "cancelled" });
+        }
+        if (job.expires <= this.now()) {
+          this.accountOAuthJobs.delete(state);
+          return this.json(response, 404, { error: "invalid_transaction" });
+        }
+        const result = await this.services().authOAuthResult(provider, state, job.verifier);
+        if (!result) return this.json(response, 202, { status: "pending" });
+        this.accountOAuthJobs.delete(state);
+        this.vault().update((vault) => { vault.account = {
+          email: result.email, token: result.token,
+          sessionToken: result.sessionToken,
+          ...(result.sessionExpiresAt
+            ? { sessionExpiresAt: result.sessionExpiresAt } : {}),
+          ...(result.name ? { name: result.name } : {}),
+          ...(result.avatarUrl ? { avatarUrl: result.avatarUrl } : {}),
+          provider }; });
+        session.account = result.email;
+        session.identity = this.sessionIdentity(result.email);
+        return this.json(response, 200, { flowStatus: "connected",
+          created: result.created, linked: result.linked,
+          ...(this.accountStatus() as object),
+          csrf: session.csrf, identity: session.identity });
+      } catch (error) {
+        if (error instanceof ServicesError)
+          return this.json(response, error.status,
+            { error: error.code ?? error.message });
+        throw error;
+      }
     }
     if (request.method === "GET" && url.pathname === "/api/providers/keys")
       return this.json(response, 200, this.providerKeysStatus());
