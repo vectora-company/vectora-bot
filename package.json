@@ -1,5 +1,5 @@
 {
-  "name": "@vectora/bot",
+  "name": "@vectora-ai/bot",
   "version": "0.1.0",
   "description": "Vectora Bot: self-hosted AI agent for GitHub, WhatsApp, Slack, Discord and Telegram, running your own model through the Vectora Engine",
   "license": "AGPL-3.0-only",
@@ -69,7 +69,7 @@
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.4",
-    "@vectora/engine": "file:../engine/bindings/typescript",
+    "@vectora-ai/engine": "file:../engine/bindings/typescript",
     "@whiskeysockets/baileys": "7.2.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

@@ -14,7 +14,7 @@ describe("proveniência e licenças", () => {
       expect(read(file)).toContain("OpenBot");
     }
     expect(notice).toContain("Synthetify Labs");
-    expect(notice).toContain("@vectora/engine");
+    expect(notice).toContain("@vectora-ai/engine");
     expect(notice).toContain("zod");
     expect(notice).toContain("@whiskeysockets/baileys");
   });

@@ -48,7 +48,7 @@ await writeFile(
   code.startsWith("#!") ? code : `#!/usr/bin/env node\n${code}`,
   { mode: 0o755 },
 );
-const bundled = join(output, "node_modules/@vectora/engine");
+const bundled = join(output, "node_modules/@vectora-ai/engine");
 await mkdir(join(bundled, "native"), { recursive: true });
 for (const file of ["package.json", "dist"]) {
   await cp(join(bindingDir, file), join(bundled, file), { recursive: true });
@@ -86,8 +86,8 @@ await writeFile(join(output, "package.json"), JSON.stringify({
   description: botPackage.description, license: botPackage.license,
   bin: { "vectora-bot": "./bin/vectora-bot.js" }, engines: { node: ">=24" },
   os: [process.platform], cpu: [process.arch],
-  dependencies: { "@vectora/engine": enginePackage.version, ...baileysDeps },
-  bundledDependencies: ["@vectora/engine", ...Object.keys(baileysDeps)],
+  dependencies: { "@vectora-ai/engine": enginePackage.version, ...baileysDeps },
+  bundledDependencies: ["@vectora-ai/engine", ...Object.keys(baileysDeps)],
 }, null, 2) + "\n");
 await cp("LICENSE", join(output, "LICENSE"));
 await cp("NOTICE", join(output, "NOTICE"));

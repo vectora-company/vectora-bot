@@ -41,7 +41,7 @@ signal-protocol, remote, api ou apps do bootstrap.
 
 Dependências de runtime e licenças:
 
-- @vectora/engine — Vectora Engine (checkout irmão ../engine), AGPL-3.0-only.
+- @vectora-ai/engine — Vectora Engine (checkout irmão ../engine), AGPL-3.0-only.
 - react, react-dom, @radix-ui/react-slot, class-variance-authority,
   clsx, tailwind-merge — MIT.
 - zod — MIT.

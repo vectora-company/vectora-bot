@@ -40,7 +40,7 @@ describe("CLI", () => {
       bin: Record<string, string>;
     };
     expect(pkg.version).toBe(VERSION);
-    expect(pkg.name).toBe("@vectora/bot");
+    expect(pkg.name).toBe("@vectora-ai/bot");
     expect(pkg.bin["vectora-bot"]).toBe("./dist/cli.js");
   });
 });

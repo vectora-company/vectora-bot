@@ -19,7 +19,7 @@ concurrency:
 # and passes binding and runtime conformance tests; rollback is redeploying
 # the previous Bot revision with its matching Engine pin.
 env:
-  ENGINE_REV: f63c65ee24cc6c4b04f433e2292a94a8cc640b28
+  ENGINE_REV: 697e4548665a339e514f44f3230d3e237daa2757
 
 jobs:
   bot:

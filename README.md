@@ -28,7 +28,7 @@ O diferencial é liberdade:
 
 A lógica reutilizável de runtime de IA vive na
 [Vectora Engine](https://github.com/vectora-company/engine) (Rust), consumida
-pelo binding TypeScript `@vectora/engine`, feito para o Bot. O Bot é o host:
+pelo binding TypeScript `@vectora-ai/engine`, feito para o Bot. O Bot é o host:
 adapters de canal, sessões, execução de ferramentas, filas, publicação e
 configuração do operador. A arquitetura e as fases de recuperação da parte de
 bot estão em [docs/architecture.md](docs/architecture.md). As regras de
@@ -75,7 +75,7 @@ Bruno Soares é o dono de atualizar esse SHA quando a main da Engine passar
 nos testes de conformidade. Pacotes standalone e a imagem Docker embutem o
 binding compilado e não exigem o irmão na máquina de destino.
 
-Quando a Engine for publicada no Cargo/npm, `@vectora/engine` vira uma
+Quando a Engine for publicada no Cargo/npm, `@vectora-ai/engine` vira uma
 dependência normal de registry.
 
 ## Estado atual

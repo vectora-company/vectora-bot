@@ -47,7 +47,7 @@ a revisão do Vectora e regenere o CSS.
 
 | Dependência | Licença | Uso |
 | --- | --- | --- |
-| `@vectora/engine` | AGPL-3.0-only | Binding TypeScript da Vectora Engine, consumido do checkout irmão `../engine` |
+| `@vectora-ai/engine` | AGPL-3.0-only | Binding TypeScript da Vectora Engine, consumido do checkout irmão `../engine` |
 | `react`, `react-dom` | MIT | Renderização das primitivas do Vectora no servidor |
 | `@radix-ui/react-slot` | MIT | Composição de elementos do Button |
 | `class-variance-authority`, `clsx`, `tailwind-merge` | MIT | Variantes e composição de classes do Vectora |

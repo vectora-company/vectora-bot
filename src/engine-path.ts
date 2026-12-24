@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
  * or built at install time. Resolution order:
  *   1. VECTORA_ENGINE_PATH override (Engine repo root or binding directory)
  *   2. sibling checkout ../engine
- *   3. bundled node_modules/@vectora/engine (standalone package)
+ *   3. bundled node_modules/@vectora-ai/engine (standalone package)
  *
  * The compatible Engine revision is pinned in CI
  * (.github/workflows/ci.yml) and in the Dockerfile; Bruno Soares owns
@@ -42,7 +42,7 @@ export interface EngineCandidate {
   source: EngineSource;
   /** Engine repository root (or package root for the bundled binding). */
   root: string;
-  /** Directory containing the @vectora/engine package. */
+  /** Directory containing the @vectora-ai/engine package. */
   bindingDir: string;
 }
 
