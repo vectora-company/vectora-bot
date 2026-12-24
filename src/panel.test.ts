@@ -11,6 +11,7 @@ let store: SessionStore | undefined;
 afterEach(async () => { await panel?.close(); store?.close(); });
 
 async function setup(host = "127.0.0.1", extra: Partial<ConstructorParameters<typeof ControlPanel>[0]> = {}, dir?: string) {
+  process.env.VECTORA_TOKEN = "test-account-token";
   store = new SessionStore(":memory:");
   const root = dir ?? mkdtempSync(join(tmpdir(), "vectora-panel-"));
   panel = new ControlPanel({ store, configPath: join(root, "config.json"), token: "local-panel-token-123", ...extra });
@@ -30,7 +31,8 @@ describe("control panel", () => {
     expect((await fetch(`${base}/api/status`)).status).toBe(401);
     const html = await (await fetch(base)).text();
     expect(html).not.toContain('id="token"');
-    expect(html).not.toContain('id="accountToken"');
+    expect(html).toContain('id="wizard"');
+    expect(html).not.toContain('id="accountSkip"');
     const login = await fetch(`${base}/api/session`);
     expect(login.status).toBe(200);
     const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
@@ -91,6 +93,39 @@ describe("control panel", () => {
     });
     expect(response.status).toBe(404);
   });
+  it("requires the Vectora account: wizard gate, email and token login", async () => {
+    delete process.env.VECTORA_TOKEN;
+    const fetcher = (async (url: string) => {
+      if (String(url).endsWith("/license/agent-login"))
+        return Response.json({ token: "t", tier: "pro", status: "active" });
+      if (String(url).endsWith("/license/validate"))
+        return Response.json({ valid: true, tier: "pro", status: "active" });
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const base = await setup("127.0.0.1", { fetch: fetcher });
+    delete process.env.VECTORA_TOKEN;
+    const first = await login(base);
+    const headers = { Cookie: first.cookie, "Content-Type": "application/json", "X-Vectora-CSRF": first.csrf };
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(401);
+    expect(await (await fetch(`${base}/api/status`, { headers })).json())
+      .toMatchObject({ error: "account_required" });
+    expect((await fetch(`${base}/api/config`, { headers })).status).toBe(401);
+    expect(await (await fetch(`${base}/api/account`, { headers })).json())
+      .toMatchObject({ connected: false });
+    const byToken = await fetch(`${base}/api/account/token`, {
+      method: "POST", headers, body: JSON.stringify({ token: "vectora-token" }) });
+    expect(byToken.status).toBe(200);
+    expect(await byToken.json()).toMatchObject({ connected: true, tier: "pro" });
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(200);
+    await fetch(`${base}/api/account/logout`, { method: "POST", headers });
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(401);
+    const byEmail = await fetch(`${base}/api/account/login`, {
+      method: "POST", headers,
+      body: JSON.stringify({ email: "a@example.com", password: "secret" }) });
+    expect(byEmail.status).toBe(200);
+    expect((await fetch(`${base}/api/status`, { headers })).status).toBe(200);
+  });
+
   it("binds identity to the operator and account, stable across restart", async () => {
     const dir = mkdtempSync(join(tmpdir(), "vectora-panel-identity-"));
     const fetcher = (async () => new Response(JSON.stringify({ token: "t", tier: "pro" }),

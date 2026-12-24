@@ -74,13 +74,12 @@
   "disabled": "disabled",
   "clear_override": "Clear repository settings",
   "account": "Vectora account",
-  "account_desc": "Connect your Vectora account or keep running self-hosted.",
+  "account_desc": "The Vectora account is required: it establishes the secure connection between the Bot and Vectora Services so integrations work.",
   "integrations": "Integrations",
   "integrations_desc": "The same integrations as Vectora, connected on this instance.",
   "account_login": "Sign in to Vectora",
   "account_connected": "Account connected",
   "account_disconnect": "Disconnect account",
-  "account_self_hosted": "Continue self-hosted",
   "email": "Email",
   "password": "Password",
   "connect": "Connect",
@@ -194,5 +193,10 @@
   "surface_terminal": "Terminal",
   "surface_network": "Network",
   "surface_background": "Background tasks",
-  "surface_connectors": "External connectors"
+  "surface_connectors": "External connectors",
+  "account_token_login": "Sign in with token",
+  "account_token": "Vectora token",
+  "wizard_title": "Vectora account required",
+  "wizard_desc": "Sign in to your Vectora account to use the Bot. The account establishes the secure connection to Vectora Services, required for integrations to work correctly.",
+  "wizard_or": "or"
 }

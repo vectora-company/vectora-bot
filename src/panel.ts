@@ -192,9 +192,12 @@ export class ControlPanel {
     return new ServicesClient(
       this.options.servicesUrl ?? "https://services.vectora.company", this.options.fetch);
   }
+  private accountConnected(): boolean {
+    return Boolean(this.vault().load().account || process.env.VECTORA_TOKEN?.trim());
+  }
   private accountStatus(): unknown {
     const account = this.vault().load().account;
-    if (account) return { connected: true, email: account.email,
+    if (account) return { connected: true, email: account.email ?? null,
       tier: account.tier ?? null, status: account.status ?? null, source: "panel" };
     if (process.env.VECTORA_TOKEN?.trim())
       return { connected: true, email: null, tier: null, status: null, source: "environment" };
@@ -355,6 +358,13 @@ export class ControlPanel {
     }
     const session = this.authorized(request);
     if (!session) return this.json(response, 401, { error: "não autorizado" });
+    // Conta Vectora é obrigatória: sem login não há painel nem API, só o
+    // Wizard (status da conta, login email/senha, login por token, logout).
+    const accountRoute = url.pathname === "/api/account" ||
+      url.pathname === "/api/account/login" || url.pathname === "/api/account/token" ||
+      url.pathname === "/api/logout";
+    if (!accountRoute && !this.accountConnected())
+      return this.json(response, 401, { error: "account_required" });
     if (request.method === "POST" && url.pathname === "/api/logout") {
       if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
       const id = this.sessionId(request);
@@ -430,6 +440,27 @@ export class ControlPanel {
           ...(login.status ? { status: login.status } : {}) }; });
         session.account = email;
         session.identity = this.sessionIdentity(email);
+        return this.json(response, 200, { ...(this.accountStatus() as object),
+          csrf: session.csrf, identity: session.identity });
+      } catch (error) {
+        if (error instanceof ServicesError)
+          return this.json(response, error.status, { error: error.message });
+        throw error;
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/api/account/token") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const body = await this.body(request) as { token?: unknown };
+      const token = typeof body.token === "string" ? body.token.trim() : "";
+      if (!token) return this.json(response, 422, { error: "token incompleto" });
+      try {
+        const license = await this.services().validateToken(token);
+        this.vault().update((vault) => { vault.account = { token,
+          ...(license.tier ? { tier: license.tier } : {}),
+          ...(license.status ? { status: license.status } : {}) }; });
+        delete session.account;
+        session.identity = this.sessionIdentity("token:" +
+          createHash("sha256").update(token).digest("hex"));
         return this.json(response, 200, { ...(this.accountStatus() as object),
           csrf: session.csrf, identity: session.identity });
       } catch (error) {

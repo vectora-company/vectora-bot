@@ -110,7 +110,7 @@ const credentialSchema = z.strictObject({
 const vaultSchema = z.strictObject({
   version: z.literal(1),
   account: z.strictObject({
-    email: z.string().email(),
+    email: z.string().email().optional(),
     token: z.string().min(1).max(8192),
     tier: z.string().max(64).optional(),
     status: z.string().max(64).optional(),
@@ -196,6 +196,21 @@ export class ServicesClient {
     if (!response.ok) throw new ServicesError(502, "serviço de conta indisponível");
     const parsed = accountLoginSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new ServicesError(502, "resposta inválida do serviço de conta");
+    return parsed.data;
+  }
+
+  /** Login por VECTORA_TOKEN: valida no Services antes de guardar no cofre. */
+  async validateToken(token: string) {
+    const response = await this.post("/license/validate", { token });
+    if (response.status === 401 || response.status === 404)
+      throw new ServicesError(401, "token Vectora inválido");
+    if (!response.ok) throw new ServicesError(502, "serviço de conta indisponível");
+    const parsed = z.object({
+      valid: z.boolean(), tier: z.string().nullable().optional(),
+      status: z.string().nullable().optional(),
+    }).safeParse(await response.json().catch(() => null));
+    if (!parsed.success || !parsed.data.valid)
+      throw new ServicesError(401, "token Vectora inválido");
     return parsed.data;
   }
 

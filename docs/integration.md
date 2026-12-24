@@ -160,7 +160,8 @@ em armazenamento persistente e faça backup com as ferramentas do SQLite.
 
 Operadores self-hosted fornecem e pagam infraestrutura, inferência e
 credenciais do GitHub. O payload do review vai direto para o endpoint de
-inferência configurado. Self-hosted é o padrão e não exige conta no Services.
+inferência configurado. Self-hosted é o padrão de infraestrutura, mas a
+conta Vectora é obrigatória para usar o Bot.
 
 ## Modo hospedado (opcional)
 
@@ -433,9 +434,13 @@ agente nem execução de ferramenta no painel; conversas e aprovações ficam
 nos canais. Segredos nunca são gravados na configuração nem devolvidos pela
 API.
 
-Ao abrir sem conta conectada, o painel pede login na conta Vectora
-(email+senha contra `POST /license/agent-login` do Services, o mesmo fluxo
-do desktop) com opção de continuar self-hosted. O menu **Integrações**
+Ao abrir sem conta conectada, o painel abre o Wizard obrigatório de login
+na conta Vectora: email+senha contra `POST /license/agent-login` do
+Services ou token Vectora validado em `POST /license/validate`, os mesmos
+fluxos do desktop. Não existe continuar sem conta: a conta estabelece a
+conexão segura entre o Bot e o Vectora Services, necessária para as
+integrações funcionarem corretamente, e sem ela nenhuma rota do painel
+responde além do próprio login. O menu **Integrações**
 lista o mesmo catálogo do settings do Vectora (providers de modelo, GitHub,
 GitLab, Google/Drive/Gmail, Slack, Telegram, Discord, produtos Google e
 Microsoft e demais produtos OAuth do broker): conectar via OAuth usa o

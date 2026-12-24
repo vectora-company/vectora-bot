@@ -366,6 +366,9 @@ setInterval(()=>{if(csrf)refreshHealth()},10000);
 async function connect(){
  try{
   const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
+  account=await api("/api/account");
+  if(!account.connected){$("wizard").hidden=false;$("wizardEmail").focus();return}
+  $("wizard").hidden=true;
   const data=await api("/api/config");snapshot=data.config;revisions=data.revisions;
   const s=await api("/api/status");renderHealth(s.health);$("version").textContent=s.version;
   $("sessions").textContent=s.sessions;$("queued").textContent=s.queuedReviews;
@@ -403,9 +406,29 @@ $("accountConnect").onclick=async()=>{
   $("accountPassword").value="";await loadAccount();navigate("integrationsPage");loadIntegrations();
  }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
 };
-$("accountSkip").onclick=()=>navigate("overview");
+async function wizardLogin(path,body){
+ try{
+  account=await api(path,{method:"POST",body:JSON.stringify(body)});
+  adoptIdentity(account.identity,account.csrf);
+  $("wizardPassword").value="";$("wizardToken").value="";$("wizardError").textContent="";
+  $("wizard").hidden=true;await connect();
+ }catch(e){$("wizardError").textContent=labels.connection_error+": "+e.message}
+}
+$("wizardConnect").onclick=()=>wizardLogin("/api/account/login",
+ {email:$("wizardEmail").value,password:$("wizardPassword").value});
+$("wizardTokenConnect").onclick=()=>wizardLogin("/api/account/token",
+ {token:$("wizardToken").value});
+$("accountTokenConnect").onclick=async()=>{
+ try{
+  account=await api("/api/account/token",{method:"POST",
+   body:JSON.stringify({token:$("accountToken").value})});
+  adoptIdentity(account.identity,account.csrf);
+  $("accountToken").value="";await loadAccount();loadIntegrations().catch(()=>{});
+ }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
+};
 $("accountDisconnect").onclick=async()=>{
- try{await api("/api/account/logout",{method:"POST"});await loadAccount()}
+ try{await api("/api/account/logout",{method:"POST"});await loadAccount();
+  if(!account.connected){snapshot=null;$("wizard").hidden=false}}
  catch(e){$("message").textContent=labels.connection_error+": "+e.message}
 };
 function renderIntegrations(){
