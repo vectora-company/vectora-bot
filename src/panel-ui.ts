@@ -10,7 +10,7 @@ export function renderPanel(locale: Locale): string {
   const t = (key: keyof typeof m) => m[key]({}, { locale });
   const labels = Object.fromEntries(Object.keys(m).map((key) => [key, t(key as keyof typeof m)]));
   const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
-  return String.raw`<!doctype html>
+  return `<!doctype html>
 <html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${t("panel_title")}</title>
@@ -150,7 +150,10 @@ dialog::backdrop{background:#0008}
 <p class="muted">${t("channel_restart")}</p><div id="channels"></div></section>
 <section class="card" data-view="repositoriesPage" hidden><h2>${t("repositories")}</h2>
 <label>${t("repo_mode")} <select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select></label>
-<label>${t("repo_lines")} <textarea id="repositories" rows="6"></textarea></label></section>
+<label>${t("repo_lines")} <textarea id="repositories" rows="6"></textarea></label>
+<h2 style="padding:15px 16px 0">${t("repo_overrides")}</h2>
+<p class="muted">${t("repo_overrides_desc")}</p>
+<div id="repoOverrides"></div></section>
 <section class="card" data-view="policy" hidden><h2>${t("policy")}</h2>
 <label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
 <label>${t("daily_tokens")} <input id="tokensPerDay" type="number" min="1" placeholder="${t("unlimited")}"></label>
@@ -164,7 +167,7 @@ dialog::backdrop{background:#0008}
 <dialog id="searchDialog"><input id="searchInput" placeholder="${t("search_page")}" aria-label="${t("search_page")}"><div id="searchResults"></div></dialog>
 <script>
 const labels=${encodedLabels};
-let csrf="", config=null, page="overview";
+let csrf="", config=null, page="overview", repoDraft={}, previousNames=new Set();
 const $=id=>document.getElementById(id);
 const pages={
  overview:[labels.overview,labels.overview_desc],
@@ -229,23 +232,56 @@ async function api(path,options={}){
  const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});
  const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data;
 }
-function lines(value){return value.split("\n").map(x=>x.trim()).filter(Boolean)}
+function lines(value){return value.split("\\n").map(x=>x.trim()).filter(Boolean)}
 function fill(){
  $("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;
  $("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";
  $("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;
- $("repositories").value=config.repositories.names.join("\n");$("rules").value=config.rules;
+ $("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;
  $("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";
+ repoDraft=structuredClone(config.repositoryOverrides||{});
+ previousNames=new Set(config.repositories.names.map(x=>x.toLowerCase()));
+ renderRepoOverrides();
  $("channels").replaceChildren();
  for(const [name,settings] of Object.entries(config.channels)){
   const label=document.createElement("label"),check=document.createElement("input");
   check.type="checkbox";check.checked=settings.enabled;check.dataset.channel=name;
-  label.append(check,document.createTextNode(name+" "+labels.enabled));$("channels").append(label);
+  label.append(check,document.createTextNode(name+" · "+(settings.enabled?labels.connected:labels.disabled)));$("channels").append(label);
   const allowed=document.createElement("label"),area=document.createElement("textarea");
   allowed.textContent=labels.allowed_users+" · "+name;area.rows=3;
-  area.dataset.allowed=name;area.value=settings.allowedUsers.join("\n");allowed.append(area);$("channels").append(allowed);
+  area.dataset.allowed=name;area.value=settings.allowedUsers.join("\\n");allowed.append(area);$("channels").append(allowed);
  }
 }
+function renderRepoOverrides(){
+ const box=$("repoOverrides");box.replaceChildren();
+ const names=lines($("repositories").value).map(x=>x.toLowerCase());
+ const repos=[...new Set([...names,...Object.keys(repoDraft)])].sort();
+ let org="";
+ for(const repo of repos){
+  const owner=repo.split("/")[0];
+  if(owner!==org){org=owner;const h=document.createElement("p");h.className="muted";h.style.padding="12px 16px 0";h.textContent=labels.organization+": "+owner;box.append(h)}
+  const override=repoDraft[repo]||{};
+  const langLabel=document.createElement("label"),lang=document.createElement("input");
+  langLabel.textContent=repo+" · "+labels.repo_language;lang.placeholder=labels.inherit_global+" ("+config.language+")";
+  lang.value=override.language||"";lang.dataset.repoLanguage=repo;langLabel.append(lang);box.append(langLabel);
+  const rulesLabel=document.createElement("label"),rules=document.createElement("textarea");
+  rulesLabel.textContent=repo+" · "+labels.repo_rules;rules.rows=3;rules.value=override.rules||"";
+  rules.dataset.repoRules=repo;rulesLabel.append(rules);box.append(rulesLabel);
+  const remove=document.createElement("button");remove.type="button";remove.className="menu-item";
+  remove.textContent=labels.clear_override;remove.onclick=()=>{delete repoDraft[repo];renderRepoOverrides()};box.append(remove);
+  function update(){
+   const language=lang.value.trim(),text=rules.value.trim();
+   if(language||text)repoDraft[repo]={...(language?{language}:{}),...(text?{rules:text}:{})};
+   else delete repoDraft[repo];
+  }
+  lang.oninput=update;rules.oninput=update;
+ }
+}
+$("repositories").onchange=()=>{
+ const names=new Set(lines($("repositories").value).map(x=>x.toLowerCase()));
+ for(const old of previousNames)if(!names.has(old))delete repoDraft[old];
+ previousNames=names;renderRepoOverrides();
+};
 function summary(el,rows,empty){
  el.replaceChildren();if(!rows.length){el.textContent=empty;return}
  for(const text of rows){const p=document.createElement("p");p.textContent=text;el.append(p)}
@@ -268,7 +304,9 @@ $("settings").onsubmit=async e=>{
   next.persona={name:$("personaName").value,instructions:$("personaInstructions").value};
   next.provider={...next.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};
   next.language=$("language").value;next.repositories={mode:$("repositoriesMode").value,names:lines($("repositories").value)};
-  next.rules=$("rules").value;next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
+  next.rules=$("rules").value;
+  next.repositoryOverrides=structuredClone(repoDraft);
+  next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
   document.querySelectorAll("[data-channel]").forEach(el=>next.channels[el.dataset.channel].enabled=el.checked);
   document.querySelectorAll("[data-allowed]").forEach(el=>next.channels[el.dataset.allowed].allowedUsers=lines(el.value));
   const saved=await api("/api/config",{method:"PUT",body:JSON.stringify(next)});

@@ -14,6 +14,8 @@ export interface PanelOptions {
   configPath: string;
   token: string;
   servicesUrl?: string;
+  /** Endereço privado explicitamente autorizado para sessão do painel. */
+  trustedPrivateHost?: string;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -182,9 +184,11 @@ export class ControlPanel {
       // origens externas e Host arbitrário para impedir DNS rebinding.
       const address = this.server.address();
       if (!address || typeof address === "string" ||
-          !["127.0.0.1", "::1"].includes(address.address))
+          !["127.0.0.1", "::1", this.options.trustedPrivateHost].includes(address.address))
         return this.json(response, 401, { error: "sessão local indisponível" });
       const hosts = [`127.0.0.1:${address.port}`, `localhost:${address.port}`, `[::1]:${address.port}`];
+      if (this.options.trustedPrivateHost === address.address)
+        hosts.push(`${address.address}:${address.port}`);
       const host = request.headers.host ?? "";
       const site = request.headers["sec-fetch-site"];
       const origin = request.headers.origin;
