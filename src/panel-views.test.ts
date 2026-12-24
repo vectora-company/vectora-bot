@@ -14,6 +14,6 @@ describe("panel view registry", () => {
   });
   it("exposes the three primary views and more on mobile", () => {
     expect(PANEL_VIEWS.filter(view => view.primary).map(view => view.id))
-      .toEqual(["overview", "channelsPage", "integrationsPage"]);
+      .toEqual(["overview", "integrationsPage"]);
   });
 });

@@ -140,7 +140,9 @@ inexistente, a interface não anuncia a capacidade.
   *Parcial.*
 - **RN-CONFIG-07 — Settings espelha o Vectora, em página.** Seções de
   configuração seguem o settings do Vectora desktop adaptadas a página,
-  sem modal no mobile e sem anunciar capacidade sem backend. *Parcial.*
+  nas categorias Monitoramento, Preferências, Integrações e Administração
+  do layout do Bot, sem seção de Memórias, sem modal no mobile e sem
+  anunciar capacidade sem backend. *Parcial.*
 
 ## Integrações e OAuth (RN-INTEG)
 

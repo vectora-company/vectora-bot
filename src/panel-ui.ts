@@ -22,9 +22,12 @@ export function renderPanel(locale: Locale): string {
   function renderSidebar() {
     const groups = [...new Set(PANEL_VIEWS.map(view => view.group))];
     return '<nav class="flex-1 min-h-0 overflow-y-auto py-2">' + groups.map(group =>
-      vectoraNavGroup(t(group), PANEL_VIEWS.filter(view => view.group === group).map(view => ({
-        id: view.id, title: t(view.title), icon: panelIcon(view.icon),
-      })))).join("") + "</nav>";
+      vectoraNavGroup(group === "integrations" ? "" : t(group),
+        PANEL_VIEWS.filter(view => view.group === group).map((view, index) => ({
+          id: view.id, title: t(view.title), icon: panelIcon(view.icon),
+          sub: group === "integrations" && index > 0,
+          emphasis: group === "integrations" && index === 0,
+        })))).join("") + "</nav>";
   }
   const clientViews = JSON.stringify(PANEL_VIEWS).replace(/</g, String.fromCharCode(92) + "u003c");
   const mobileNav = PANEL_VIEWS.filter(view => view.primary).map(view =>
@@ -46,7 +49,7 @@ document.documentElement.dataset.theme=light?"light":"dark";})();
 <aside aria-label="${t("navigation")}">
 <div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
 <div class="search"><button type="button" id="openSearch" aria-label="${t("search")}">${panelIcon("Search")}</button>
-${vectoraSearch(t("search"))}<kbd>Ctrl K</kbd></div>
+${vectoraSearch(t("search_category"))}<kbd>Ctrl K</kbd></div>
 ${renderSidebar()}
 <div class="sidefoot">
 <div class="instance-menu" id="instanceMenu" hidden>
@@ -96,25 +99,19 @@ ${vectoraStack("provider", section("chat_model",
       field("provider_url", `<input id="${kind}Url" type="url">`) +
       field("model", `<input id="${kind}Model">`) +
       field("protocol", `<input id="${kind}Protocol">`),
-      "media_help")).join(""))}
-${vectoraStack("channelsPage", section("channels",
-  `<p class="text-xs text-muted-foreground">${t("channel_restart")}</p><div id="channels"></div>`))}
+      "media_help")).join("") +
+  section("provider_profiles_title",
+  `<div class="flex flex-wrap items-start justify-between gap-3"><p class="text-xs text-muted-foreground">${t("profile_help")}</p>
+  ${vectoraButton(t("add_profile"), "addProfile", "outline")}</div><div id="profileList" class="space-y-6"></div>`) +
+  section("fallback", field("fallback_lines", '<textarea id="providerFallback" rows="3"></textarea>')))}
 ${vectoraStack("repositoriesPage", section("repositories",
   field("repo_mode", `<select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select>`) +
   field("repo_lines", '<textarea id="repositories" rows="6"></textarea>')) +
   section("repo_overrides", '<div id="repoOverrides"></div>', "repo_overrides_desc"))}
 ${vectoraStack("generalPage", section("appearance", field("theme", `<select id="themeSelect"><option value="system">${t("system")}</option><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select>`)) +
-  section("language", field("language", '<select id="locale"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select>')))}
-${vectoraStack("userPage", section("user", `<p class="text-xs text-muted-foreground">${t("operator_readonly")}</p>`))}
-${vectoraStack("providersPage", section("provider_profiles_title",
-  `<div class="flex flex-wrap items-start justify-between gap-3"><p class="text-xs text-muted-foreground">${t("profile_help")}</p>
-  ${vectoraButton(t("add_profile"), "addProfile", "outline")}</div><div id="profileList" class="space-y-6"></div>`) +
-  section("fallback", field("fallback_lines", '<textarea id="providerFallback" rows="3"></textarea>')))}
-${vectoraStack("storagePage", section("storage", '<div id="storageStats" class="text-xs text-muted-foreground"></div>'))}
-${vectoraStack("memoriesPage", section("memories",
-  field("search_memory", '<input id="memorySearch">') +
-  '<div id="memoryList" class="text-xs text-muted-foreground"></div>' +
-  vectoraButton(t("clear_memories"), "clearMemories", "destructive")))}
+  section("language", field("language", '<select id="locale"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select>')) +
+  section("storage", '<div id="storageStats" class="text-xs text-muted-foreground"></div>'))}
+${vectoraStack("userPage", section("users", `<p class="text-xs text-muted-foreground">${t("operator_readonly")}</p>`))}
 ${vectoraStack("policy", section("global_rules", field("language", '<input id="language">') +
   field("global_rules", '<textarea id="rules" rows="6"></textarea>')) +
   section("policy", field("daily_tokens", '<input id="tokensPerDay" type="number" min="1">') +
@@ -131,6 +128,7 @@ ${vectoraButton(t("account_self_hosted"), "accountSkip", "ghost")}</div></div>
 ${vectoraButton(t("account_disconnect"), "accountDisconnect", "outline", true)}`))}
 
 <section data-view="integrationsPage" hidden>
+${section("channels", `<p class="text-xs text-muted-foreground">${t("channel_restart")}</p><div id="channels"></div>`)}
 <input id="integrationSearch" placeholder="${t("integration_search")}" aria-label="${t("integration_search")}" style="margin-bottom:12px">
 <div id="integrationList"></div></section>
 <p id="message" role="status" aria-live="polite"></p>

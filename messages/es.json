@@ -5,7 +5,7 @@
   "search_page": "Buscar página…",
   "monitoring": "Monitoreo",
   "settings": "Configuración",
-  "overview": "Vista general",
+  "overview": "Visión",
   "overview_desc": "Consulta la actividad de tu Bot.",
   "persona": "Persona",
   "persona_desc": "Define el comportamiento y el idioma del agente.",
@@ -153,5 +153,10 @@
   "media_help": "Deje vacío para usar la configuración predeterminada.",
   "provider_profiles_title": "Perfiles de proveedores",
   "embeddings_title": "Embeddings",
-  "transcription_title": "Transcripción"
+  "transcription_title": "Transcripción",
+  "administration": "Administración",
+  "users": "Usuarios",
+  "tools": "Herramientas",
+  "ai_decision_models": "IA y Decision Models",
+  "search_category": "Buscar categoría..."
 }
