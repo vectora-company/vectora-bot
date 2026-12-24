@@ -153,5 +153,10 @@
   "media_help": "Leave blank to use the default configuration.",
   "provider_profiles_title": "Provider profiles",
   "embeddings_title": "Embeddings",
-  "transcription_title": "Transcription"
+  "transcription_title": "Transcription",
+  "administration": "Administration",
+  "users": "Users",
+  "tools": "Tools",
+  "ai_decision_models": "AI and Decision Models",
+  "search_category": "Search category..."
 }

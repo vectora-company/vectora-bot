@@ -70,13 +70,14 @@ export function vectoraMetric(label: string, id: string): string {
   }));
 }
 
-export function vectoraNavGroup(title: string, items: { id: string; title: string; icon: string }[]): string {
+export function vectoraNavGroup(title: string, items: { id: string; title: string; icon: string; sub?: boolean; emphasis?: boolean }[]): string {
   return html(createElement("div", { className: "mb-3", "data-nav-group": true },
-    createElement("p", { className: "px-3 pb-1 text-2xs uppercase tracking-wide text-muted-foreground font-medium", children: title }),
+    ...(title ? [createElement("p", { className: "px-3 pb-1 text-2xs uppercase tracking-wide text-muted-foreground font-medium", children: title })] : []),
     ...items.map(item => createElement("button", {
       key: item.id, type: "button", "data-page": item.id,
       ...(item.id === "overview" ? { "aria-current": "page" } : {}),
-      className: "w-full text-left px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 aria-[current=page]:bg-muted aria-[current=page]:text-foreground aria-[current=page]:font-medium",
+      className: "flex w-full items-center gap-2 text-left py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 aria-[current=page]:bg-muted aria-[current=page]:text-foreground aria-[current=page]:font-medium " +
+        (item.sub ? "pl-6 pr-3 " : "px-3 ") + (item.emphasis ? "font-semibold text-foreground" : ""),
       children: [
         createElement("span", { key: "icon", className: "inline-flex size-4 shrink-0", dangerouslySetInnerHTML: { __html: item.icon } }),
         createElement("span", { key: "title", children: item.title }),
