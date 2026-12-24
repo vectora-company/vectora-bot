@@ -152,7 +152,8 @@ export async function loadHostEngine(env: NodeJS.ProcessEnv = process.env, root?
     "startModelToolLoop", "acceptModelTurn", "submitToolResult", "recoverModelToolLoop",
     "cancelModelToolLoop", "reconcileToolResult", "sqliteToolPolicySave", "sqliteToolPolicyAuthorize",
     "sqliteToolPolicyRecordApproval", "engineContractSnapshot", "fallbackChatStream",
-    "embed", "transcribeEphemeral"] as const;
+    "embed", "transcribeEphemeral", "llamaServerModels", "llamaServerHealth",
+    "layaHealth", "decisionEvaluate", "nativeChatStream"] as const;
   if (required.some((name) => typeof host[name] !== "function")) {
     throw new Error("Engine binding lacks the host runtime contract. Rebuild the sibling Engine checkout.");
   }
@@ -218,4 +219,29 @@ export type HostEngine = Pick<typeof import("./engine-contract.js"),
   | "transcriptionContractVersion" | "embeddingContractVersion"
   | "sqliteLedgerBackupOnline" | "sqliteLedgerVerifyBackup" | "sqliteLedgerRestore"
   | "validateConversationEvent" | "sqliteConversationAppendEvent" | "conversationEventContractVersion"
+  | "llamaServerModels" | "llamaServerHealth" | "layaHealth" | "decisionEvaluate"
+  | "nativeChatStream"
 >;
+
+/** Fatia da Engine que o painel usa sob demanda (detecção/health/decisão). */
+export type PanelEngine = Pick<typeof import("./engine-contract.js"),
+  "llamaServerModels" | "llamaServerHealth" | "layaHealth" | "decisionEvaluate">;
+
+/**
+ * Carrega só o necessário para o painel, sem exigir o contrato inteiro do
+ * host. Erro honesto quando o binding irmão não existe ou não expõe as
+ * funções: o painel mostra a falha em vez de fingir indisponibilidade.
+ */
+export async function loadPanelEngine(
+  env: NodeJS.ProcessEnv = process.env, root?: string,
+): Promise<PanelEngine> {
+  const loaded = await loadEngine(env, root);
+  const binding = loaded.binding as Partial<PanelEngine>;
+  const required = ["llamaServerModels", "llamaServerHealth", "layaHealth",
+    "decisionEvaluate"] as const;
+  if (required.some((name) => typeof binding[name] !== "function"))
+    throw new Error(
+      "Engine binding lacks llamaServerModels/llamaServerHealth/layaHealth/" +
+      "decisionEvaluate. Rebuild the sibling Engine checkout (../engine/bindings/typescript).");
+  return binding as PanelEngine;
+}

@@ -76,7 +76,7 @@ describe("settings sections", () => {
 });
 
 describe("IA e Decision Models unificada", () => {
-  it("providers first, then IA Models and Decision Models, honest about missing backend", () => {
+  it("providers first, then IA Models and Decision Models wired to the Engine", () => {
     const order = ["llama.cpp (modelos locais)", "Ollama (modelos locais)",
       "Docker Model Runner (modelos locais)", "Catálogo Hugging Face (modelos locais)",
       "OpenRouter (multi-provider)", "9Router / Omnirouter (proxy local)",
@@ -86,8 +86,42 @@ describe("IA e Decision Models unificada", () => {
     const positions = order.map(label => view.indexOf(`>${label}<`));
     expect(positions.every(pos => pos >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-    expect(HTML_SETTINGS).toContain("Indisponível no Bot");
+    expect(HTML_SETTINGS).not.toContain("Indisponível no Bot");
+    expect(HTML_SETTINGS).toContain('data-provider-detect="llamacpp"');
+    expect(HTML_SETTINGS).toContain('id="decisionEnabled"');
+    expect(HTML_SETTINGS).toContain('data-decision-surface="hitl"');
     expect(HTML_SETTINGS).toContain('id="providerBaseUrl"');
     expect(HTML_SETTINGS).toContain('id="profileList"');
+  });
+});
+
+describe("sidebar e wizard estilo Vectora", () => {
+  it("sidebar items are text only, without indentation or group title for integrations", () => {
+    const aside = HTML_SETTINGS.slice(HTML_SETTINGS.indexOf("<aside"), HTML_SETTINGS.indexOf("</aside>"));
+    const nav = aside.slice(aside.indexOf("<nav"), aside.indexOf("</nav>"));
+    expect(nav).not.toContain("<svg");
+    expect(nav).not.toContain("pl-6");
+    expect(nav).not.toContain("font-semibold");
+    for (const label of ["Monitoramento", "Preferências", "Administração"])
+      expect(nav).toContain(label);
+    // Integrações sem título de grupo: aparece uma vez, como item.
+    expect(nav.split(">Integrações<").length - 1).toBe(1);
+    expect(aside).toContain("Buscar categoria...");
+    expect(aside).toContain("Ctrl K");
+    const bottom = HTML_SETTINGS.slice(HTML_SETTINGS.indexOf('class="bottom-nav"'));
+    expect(bottom.slice(0, bottom.indexOf("</nav>"))).not.toContain("<svg");
+  });
+  it("wizard and account have eye toggles and create-account link", () => {
+    for (const id of ["wizardPassword", "wizardToken", "accountPassword", "accountToken"])
+      expect(HTML_SETTINGS).toContain(`data-eye-toggle="${id}"`);
+    expect(HTML_SETTINGS).toContain("https://vectora.company/auth/signup");
+    expect(HTML_SETTINGS).toContain("Criar conta Vectora");
+    expect(HTML_SETTINGS).not.toContain('id="accountSkip"');
+  });
+  it("integrations page has summary, search and grouped card containers", () => {
+    expect(HTML_SETTINGS).toContain('id="integrationsSummary"');
+    expect(HTML_SETTINGS).toContain("integrationGroups");
+    expect(HTML_SETTINGS).toContain("group_smart_home");
+    expect(HTML_SETTINGS).toContain("w-8 h-8 rounded-md bg-muted");
   });
 });

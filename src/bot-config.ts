@@ -12,7 +12,7 @@ import { z } from "zod";
  * em memória e uma versão futura desconhecida falha sem tocar no arquivo.
  */
 
-export const BOT_CONFIG_VERSION = 4;
+export const BOT_CONFIG_VERSION = 5;
 
 const repositoryName = z.string().trim().regex(
   /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_.-]{1,100}$/,
@@ -40,6 +40,8 @@ const providerProfileSchema = z.strictObject({
   name: profileName,
   protocol: z.enum(["open_ai_compatible", "native"]).default("open_ai_compatible"),
   provider: z.enum(["anthropic", "google", "cohere", "ollama", "openai_responses"]).optional(),
+  /** Perfil OpenAI-compatible da Engine (openrouter ganha default/atribuição). */
+  profile: z.enum(["openai", "openrouter"]).optional(),
   baseUrl: providerUrl.optional(),
   model: z.string().trim().min(1).max(256),
 }).refine((profile) => profile.protocol !== "native" || Boolean(profile.provider),
@@ -49,6 +51,47 @@ const mediaProviderSchema = z.strictObject({
   model: z.string().trim().min(1).max(256).optional(),
   protocol: z.string().trim().min(1).max(64).optional(),
 }).default({});
+
+/** Providers/routers da página IA: endpoint editável + modelos registrados
+ * pelo operador (lista do host; a Engine não persiste registro). */
+export const PROVIDER_PRESET_IDS = [
+  "llamacpp", "ollama", "dmr", "huggingface", "openrouter", "ninerouter",
+] as const;
+export type ProviderPresetId = typeof PROVIDER_PRESET_IDS[number];
+export const PROVIDER_PRESET_ENDPOINTS: Record<ProviderPresetId, string> = {
+  llamacpp: "http://127.0.0.1:18080/v1",
+  ollama: "http://127.0.0.1:11434",
+  dmr: "http://127.0.0.1:12434/v1",
+  huggingface: "https://router.huggingface.co/v1",
+  openrouter: "https://openrouter.ai/api/v1",
+  ninerouter: "http://localhost:20128/v1",
+};
+const providerPresetSchema = (id: ProviderPresetId) => z.strictObject({
+  endpoint: providerUrl.default(PROVIDER_PRESET_ENDPOINTS[id]),
+  registeredModels: z.array(z.string().trim().min(1).max(256)).max(200).default([]),
+}).default({ endpoint: PROVIDER_PRESET_ENDPOINTS[id], registeredModels: [] });
+
+/** Superfícies de Decision Models do desktop e propósito da Engine de cada uma. */
+export const DECISION_SURFACES = [
+  "hitl", "subagents", "plan_mode", "kanban", "browser",
+  "mcp", "terminal", "network", "background", "connectors",
+] as const;
+export type DecisionSurface = typeof DECISION_SURFACES[number];
+export const DECISION_SURFACE_PURPOSE: Record<DecisionSurface, string> = {
+  hitl: "tool_risk", subagents: "subagent_routing", plan_mode: "task_routing",
+  kanban: "task_routing", browser: "tool_risk", mcp: "tool_risk",
+  terminal: "tool_risk", network: "tool_risk", background: "goal_progress",
+  connectors: "evidence_support",
+};
+const decisionSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  provider: z.enum(["laya", "llama_server"]).default("laya"),
+  endpoint: providerUrl.optional(),
+  model: z.string().trim().min(1).max(256).optional(),
+  mode: z.enum(["shadow", "advisory", "enforced"]).default("shadow"),
+  surfaces: z.array(z.enum(DECISION_SURFACES)).max(DECISION_SURFACES.length)
+    .default(["hitl"]),
+}).default({ enabled: false, provider: "laya", mode: "shadow", surfaces: ["hitl"] });
 
 const botConfigSchema = z.strictObject({
   version: z.literal(BOT_CONFIG_VERSION),
@@ -62,7 +105,30 @@ const botConfigSchema = z.strictObject({
     /** Perfis nomeados; `fallback` ordena os candidatos da Engine. */
     profiles: z.array(providerProfileSchema).max(8).default([]),
     fallback: z.array(profileName).max(8).default([]),
-  }).default({ profiles: [], fallback: [] }),
+    presets: z.strictObject({
+      llamacpp: providerPresetSchema("llamacpp"),
+      ollama: providerPresetSchema("ollama"),
+      dmr: providerPresetSchema("dmr"),
+      huggingface: providerPresetSchema("huggingface"),
+      openrouter: providerPresetSchema("openrouter"),
+      ninerouter: providerPresetSchema("ninerouter"),
+    }).default({
+      llamacpp: { endpoint: PROVIDER_PRESET_ENDPOINTS.llamacpp, registeredModels: [] },
+      ollama: { endpoint: PROVIDER_PRESET_ENDPOINTS.ollama, registeredModels: [] },
+      dmr: { endpoint: PROVIDER_PRESET_ENDPOINTS.dmr, registeredModels: [] },
+      huggingface: { endpoint: PROVIDER_PRESET_ENDPOINTS.huggingface, registeredModels: [] },
+      openrouter: { endpoint: PROVIDER_PRESET_ENDPOINTS.openrouter, registeredModels: [] },
+      ninerouter: { endpoint: PROVIDER_PRESET_ENDPOINTS.ninerouter, registeredModels: [] },
+    }),
+  }).default({ profiles: [], fallback: [], presets: {
+    llamacpp: { endpoint: PROVIDER_PRESET_ENDPOINTS.llamacpp, registeredModels: [] },
+    ollama: { endpoint: PROVIDER_PRESET_ENDPOINTS.ollama, registeredModels: [] },
+    dmr: { endpoint: PROVIDER_PRESET_ENDPOINTS.dmr, registeredModels: [] },
+    huggingface: { endpoint: PROVIDER_PRESET_ENDPOINTS.huggingface, registeredModels: [] },
+    openrouter: { endpoint: PROVIDER_PRESET_ENDPOINTS.openrouter, registeredModels: [] },
+    ninerouter: { endpoint: PROVIDER_PRESET_ENDPOINTS.ninerouter, registeredModels: [] },
+  } }),
+  decision: decisionSchema,
   embeddings: mediaProviderSchema,
   transcription: mediaProviderSchema,
   budgets: z.strictObject({
@@ -127,8 +193,8 @@ export function migrateBotConfig(raw: unknown): BotConfig {
     }
     return normalize(parsed.data);
   }
-  if (version === 3 || version === 2) {
-    // v3 não tinha preferences/user/memory/storage; v2 também não tinha
+  if (version === 4 || version === 3 || version === 2) {
+    // v4 não tinha presets de provider nem decision; v3 também não tinha preferences/user/memory/storage; v2 também não tinha
     // perfis/fallback/embeddings/transcription/budgets.
     const parsed = botConfigSchema.safeParse({ ...raw, version: BOT_CONFIG_VERSION });
     if (!parsed.success) {
@@ -269,6 +335,7 @@ export interface ResolvedProviderProfile {
   name: string;
   protocol: "open_ai_compatible" | "native";
   provider?: string;
+  profile?: "openai" | "openrouter";
   baseUrl?: string;
   model: string;
   apiKey?: string;
