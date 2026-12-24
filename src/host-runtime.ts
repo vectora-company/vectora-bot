@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { ChatCompletion, ChatEvent, ChatRequest, ConversationEventKind, FallbackCandidateSettings, ToolContract, ToolResult } from "./engine-contract.js";
+import type { ChatCompletion, ChatEvent, ChatRequest, ConversationEventKind, DecisionConfig, FallbackCandidateSettings, ToolContract, ToolResult } from "./engine-contract.js";
+import { toolRiskRequest } from "./decision.js";
 import { chatErrorMessage, isRetryableChatError } from "./engine-errors.js";
 import { parseTokenUsage, usageFromEvents } from "./usage.js";
 import type { ToolContext } from "./tools.js";
@@ -34,6 +35,12 @@ export interface HostOptions {
   /** Orçamento de tokens em 24h (operador e/ou usuário). */
   tokensPerDay?: number;
   tokensPerDayPerUser?: number;
+  /** Decision Models ligado: avaliação tool_risk da Engine antes do lote. */
+  decision?: {
+    config: DecisionConfig;
+    mode: "shadow" | "advisory" | "enforced";
+    surfaces: readonly string[];
+  };
 }
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const operation = () => randomUUID();
@@ -407,6 +414,32 @@ export class HostRuntime {
     }
     const dispatch = result.evaluation.dispatch;
     if (!dispatch) throw new Error("A Engine não autorizou o lote");
+    // Decision Models (tool_risk): shadow/advisory só observam; enforced
+    // com require_human cancela o lote antes de qualquer efeito. Falha do
+    // provider em shadow/advisory nunca derruba o turno.
+    if (this.options.decision && cp.completion.tool_calls.length &&
+        this.options.decision.surfaces.some((surface) =>
+          ["hitl", "browser", "mcp", "terminal", "network"].includes(surface))) {
+      try {
+        const names = cp.completion.tool_calls.map((call) =>
+          String((call as { name?: unknown }).name ?? "tool"));
+        const evaluation = await this.engine.decisionEvaluate(
+          this.options.decision.config, "tool_risk",
+          toolRiskRequest(names, identity.channel));
+        if (this.options.decision.mode === "enforced" &&
+            evaluation.audit.require_human) {
+          cp.loop = this.engine.cancelModelToolLoop(cp.loop).state;
+          cp.run = this.engine.transitionRun(cp.run, "cancelled");
+          this.store.save(session, lease, id, "cancelled", cp,
+            "Decision Models exigiu revisão humana. Turno cancelado.");
+          this.emitConversation(identity, id,
+            { type: "terminal", data: { status: "cancelled" } });
+          return;
+        }
+      } catch (error) {
+        if (this.options.decision.mode === "enforced") throw error;
+      }
+    }
     // Persist the boundary before any adapter can perform an effect.
     cp.run = this.engine.transitionRun(cp.run, "tool_running");
     this.store.save(session, lease, id, "executing", cp);

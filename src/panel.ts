@@ -5,7 +5,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readPanelHealth } from "./panel-health.js";
-import { loadBotConfig } from "./bot-config.js";
+import {
+  loadBotConfig, PROVIDER_PRESET_IDS, type ProviderPresetId,
+} from "./bot-config.js";
+import { loadPanelEngine, type PanelEngine } from "./engine-loader.js";
+import {
+  DECISION_KEY_VARIABLE, decisionConfigFromSettings, profileKeyVariable,
+  providerKeyVariable, toolRiskRequest,
+} from "./decision.js";
 import { applyConfigPatch, ConfigConflict, revisions, type ConfigPatch } from "./config-revision.js";
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
@@ -27,6 +34,8 @@ export interface PanelOptions {
   oauthPollMs?: number;
   fetch?: typeof fetch;
   now?: () => number;
+  /** Engine injetada (testes); sem ela, carrega o binding sob demanda. */
+  engine?: PanelEngine;
 }
 interface Session { csrf: string; expires: number; identity: string; account?: string; bearer?: boolean }
 interface OAuthJob { provider: string; status: string; expires: number; owner: string; verifier: string }
@@ -43,6 +52,7 @@ export class ControlPanel {
   private closed = false;
   private readonly operatorIdentity: string;
   private providersCache: { at: number; providers: Set<string> } | undefined;
+  private enginePromise: Promise<PanelEngine> | undefined;
   private readonly now: () => number;
   constructor(private readonly options: PanelOptions) {
     if (options.token.length < 16) throw new Error("Token do painel precisa de ao menos 16 caracteres");
@@ -220,6 +230,80 @@ export class ControlPanel {
         oauthConnected: oauth?.source === "oauth",
         oauthConfigured: providers.has(def.parent ?? def.id) };
     }) };
+  }
+  /** Engine sob demanda: só carrega quando detecção/decisão é pedida. */
+  private panelEngine(): Promise<PanelEngine> {
+    if (this.options.engine) return Promise.resolve(this.options.engine);
+    this.enginePromise ??= loadPanelEngine();
+    return this.enginePromise;
+  }
+  private storedKey(variable: string): string | undefined {
+    const fromVault = this.vault().load().credentials[variable];
+    if (fromVault && (!fromVault.expiresAt || fromVault.expiresAt > this.now()))
+      return fromVault.value;
+    return process.env[variable]?.trim() || undefined;
+  }
+  private providerKeysStatus(): unknown {
+    const config = loadBotConfig(this.options.configPath);
+    return {
+      presets: Object.fromEntries(PROVIDER_PRESET_IDS.map((id) => [
+        id, Boolean(this.storedKey(providerKeyVariable(id)))])),
+      profiles: Object.fromEntries(config.provider.profiles.map((profile) => [
+        profile.name, Boolean(this.storedKey(profileKeyVariable(profile.name)))])),
+      decision: Boolean(this.storedKey(DECISION_KEY_VARIABLE)),
+    };
+  }
+  private validEndpoint(value: unknown): string | null {
+    if (typeof value !== "string" || value.length > 2048) return null;
+    try {
+      const url = new URL(value);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+        return null;
+      return value.replace(/\/+$/, "");
+    } catch { return null; }
+  }
+  private async fetchJson(url: string, apiKey?: string): Promise<unknown> {
+    const fetcher = this.options.fetch ?? fetch;
+    const response = await fetcher(url, {
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`endpoint respondeu ${response.status}`);
+    return response.json();
+  }
+  /** Detecta modelos do preset: llama via Engine, Ollama via /api/tags,
+   * demais via GET /v1/models do endpoint OpenAI-compatible. */
+  private async detectModels(id: ProviderPresetId, endpoint: string): Promise<string[]> {
+    const apiKey = this.storedKey(providerKeyVariable(id));
+    if (id === "llamacpp") {
+      const engine = await this.panelEngine();
+      const base = endpoint.replace(/\/v1$/, "");
+      const list = await engine.llamaServerModels({
+        base_url: base, ...(apiKey ? { api_key: apiKey } : {}) });
+      return list.data.map((model) => model.id);
+    }
+    if (id === "ollama") {
+      const data = await this.fetchJson(`${endpoint.replace(/\/api$/, "")}/api/tags`, apiKey) as
+        { models?: { name?: unknown; model?: unknown }[] };
+      return (data.models ?? []).map((model) =>
+        String(model.name ?? model.model ?? "")).filter(Boolean);
+    }
+    const data = await this.fetchJson(`${endpoint}/models`, apiKey) as
+      { data?: { id?: unknown }[] };
+    return (data.data ?? []).map((model) => String(model.id ?? "")).filter(Boolean);
+  }
+  private async providerHealth(id: ProviderPresetId, endpoint: string): Promise<unknown> {
+    const apiKey = this.storedKey(providerKeyVariable(id));
+    if (id === "llamacpp") {
+      const engine = await this.panelEngine();
+      return engine.llamaServerHealth({
+        base_url: endpoint.replace(/\/v1$/, ""),
+        ...(apiKey ? { api_key: apiKey } : {}) });
+    }
+    if (id === "ollama")
+      return this.fetchJson(`${endpoint.replace(/\/api$/, "")}/api/version`, apiKey);
+    const models = await this.detectModels(id, endpoint);
+    return { status: "ok", models: models.length };
   }
   private identityFile(): string {
     return join(dirname(resolve(this.options.credentialsPath ??
@@ -476,6 +560,116 @@ export class ControlPanel {
       session.identity = this.sessionIdentity();
       return this.json(response, 200, { ...(this.accountStatus() as object),
         csrf: session.csrf, identity: session.identity });
+    }
+    if (request.method === "GET" && url.pathname === "/api/providers/keys")
+      return this.json(response, 200, this.providerKeysStatus());
+    const providerMatch = /^\/api\/providers\/([a-z]+)\/(detect|health|key)$/.exec(url.pathname);
+    if (providerMatch) {
+      const id = providerMatch[1] as ProviderPresetId;
+      if (!PROVIDER_PRESET_IDS.includes(id))
+        return this.json(response, 404, { error: "provider não encontrado" });
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const body = await this.body(request) as { endpoint?: unknown; value?: unknown };
+      if (providerMatch[2] === "key") {
+        if (request.method === "POST") {
+          const value = typeof body.value === "string" ? body.value.trim() : "";
+          if (!value || value.length > 8192)
+            return this.json(response, 422, { error: "chave inválida" });
+          this.vault().update((vault) => {
+            vault.credentials[providerKeyVariable(id)] = { value, source: "manual" };
+          });
+          return this.json(response, 200, this.providerKeysStatus());
+        }
+        if (request.method === "DELETE") {
+          this.vault().update((vault) => {
+            delete vault.credentials[providerKeyVariable(id)]; });
+          return this.json(response, 200, this.providerKeysStatus());
+        }
+      }
+      if (request.method === "POST" &&
+          (providerMatch[2] === "detect" || providerMatch[2] === "health")) {
+        const endpoint = this.validEndpoint(body.endpoint) ??
+          loadBotConfig(this.options.configPath).provider.presets[id].endpoint;
+        try {
+          if (providerMatch[2] === "detect")
+            return this.json(response, 200,
+              { models: await this.detectModels(id, endpoint) });
+          return this.json(response, 200,
+            { health: await this.providerHealth(id, endpoint) });
+        } catch (error) {
+          return this.json(response, 502, { error: "provider_unreachable",
+            detail: error instanceof Error ? error.message.slice(0, 300) : "erro" });
+        }
+      }
+      return this.json(response, 404, { error: "rota não encontrada" });
+    }
+    const profileKeyMatch = /^\/api\/profiles\/([A-Za-z0-9_-]{1,64})\/key$/.exec(url.pathname);
+    if (profileKeyMatch && (request.method === "POST" || request.method === "DELETE")) {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const variable = profileKeyVariable(profileKeyMatch[1]!);
+      if (request.method === "DELETE") {
+        this.vault().update((vault) => { delete vault.credentials[variable]; });
+        return this.json(response, 200, this.providerKeysStatus());
+      }
+      const body = await this.body(request) as { value?: unknown };
+      const value = typeof body.value === "string" ? body.value.trim() : "";
+      if (!value || value.length > 8192)
+        return this.json(response, 422, { error: "chave inválida" });
+      this.vault().update((vault) => {
+        vault.credentials[variable] = { value, source: "manual" }; });
+      return this.json(response, 200, this.providerKeysStatus());
+    }
+    if (request.method === "POST" && url.pathname === "/api/decision/key") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const body = await this.body(request) as { value?: unknown };
+      const value = typeof body.value === "string" ? body.value.trim() : "";
+      if (!value || value.length > 8192)
+        return this.json(response, 422, { error: "chave inválida" });
+      this.vault().update((vault) => {
+        vault.credentials[DECISION_KEY_VARIABLE] = { value, source: "manual" }; });
+      return this.json(response, 200, this.providerKeysStatus());
+    }
+    if (request.method === "DELETE" && url.pathname === "/api/decision/key") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      this.vault().update((vault) => { delete vault.credentials[DECISION_KEY_VARIABLE]; });
+      return this.json(response, 200, this.providerKeysStatus());
+    }
+    if (request.method === "POST" && url.pathname === "/api/decision/test") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const body = await this.body(request) as {
+        provider?: unknown; endpoint?: unknown; model?: unknown; mode?: unknown;
+      };
+      const saved = loadBotConfig(this.options.configPath).decision;
+      const settings = {
+        ...saved, enabled: true,
+        provider: body.provider === "llama_server" ? "llama_server" as const
+          : body.provider === "laya" ? "laya" as const : saved.provider,
+        ...(this.validEndpoint(body.endpoint)
+          ? { endpoint: this.validEndpoint(body.endpoint)! } : {}),
+        ...(typeof body.model === "string" && body.model.trim()
+          ? { model: body.model.trim() } : {}),
+        mode: body.mode === "advisory" || body.mode === "enforced"
+          ? body.mode : saved.mode,
+      };
+      try {
+        const engine = await this.panelEngine();
+        const apiKey = this.storedKey(DECISION_KEY_VARIABLE);
+        const endpoint = settings.endpoint ??
+          (settings.provider === "laya" ? "http://127.0.0.1:8080" : "http://127.0.0.1:18080");
+        const health = settings.provider === "laya"
+          ? await engine.layaHealth({ base_url: endpoint,
+              ...(apiKey ? { api_key: apiKey } : {}) })
+          : await engine.llamaServerHealth({
+              base_url: endpoint.replace(/\/v1$/, ""),
+              ...(apiKey ? { api_key: apiKey } : {}) });
+        const evaluation = await engine.decisionEvaluate(
+          decisionConfigFromSettings(settings, apiKey), "tool_risk",
+          toolRiskRequest(["panel_decision_test"]));
+        return this.json(response, 200, { health, evaluation });
+      } catch (error) {
+        return this.json(response, 502, { error: "decision_unreachable",
+          detail: error instanceof Error ? error.message.slice(0, 300) : "erro" });
+      }
     }
     if (request.method === "GET" && url.pathname === "/api/integrations")
       return this.json(response, 200, await this.integrationsStatus());

@@ -275,6 +275,11 @@ export function vaultEnvironment(
   put("VECTORA_DISCORD_BOT_TOKEN", resolved.DISCORD_BOT_TOKEN);
   put("VECTORA_ENGINE_API_KEY",
     resolved.OPENAI_API_KEY ?? resolved.ANTHROPIC_API_KEY ?? resolved.GOOGLE_API_KEY);
+  // Chaves de provider do painel IA (preset/perfil/decisão) moram no cofre
+  // com variável própria; aliases das integrações alimentam os presets.
+  put("VECTORA_PROVIDER_OPENROUTER_API_KEY", resolved.OPENROUTER_API_KEY);
+  put("VECTORA_PROVIDER_LLAMACPP_API_KEY", resolved.LLAMACPP_API_KEY);
+  put("VECTORA_PROVIDER_OLLAMA_API_KEY", resolved.OLLAMA_API_KEY);
   put("VECTORA_TOKEN", vault.account?.token);
   return resolved;
 }

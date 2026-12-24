@@ -13,7 +13,7 @@ export const PANEL_STYLES = String.raw`
  --hover:var(--accent);
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--side);color:var(--text);font:14px/1.45 var(--font-ui)}
+body{margin:0;background:var(--background);color:var(--text);font:14px/1.45 var(--font-ui)}
 button,input,textarea,select{font:inherit}
 button{cursor:pointer}
 .shell{display:grid;grid-template-columns:224px minmax(0,1fr);height:100dvh;min-height:0;overflow:hidden}
@@ -48,7 +48,7 @@ nav svg,.search svg,.tab svg{width:17px;height:17px;flex:none;stroke:currentColo
 .menu-item{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;color:var(--text);text-decoration:none;text-align:left;padding:8px;border-radius:7px}
 :root[data-theme="light"] input,:root[data-theme="light"] textarea,:root[data-theme="light"] select{background:var(--background)}
 .sidefoot small{display:block;color:var(--muted-foreground);font-size:12px}
-.workspace{margin:12px 12px 12px 0;min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden}
+.workspace{margin:0;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel);overflow:hidden}
 .tabs{display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);min-height:54px}
 .tab{position:relative;border-radius:0;color:var(--muted-foreground);height:53px;padding:0 10px}
 .tab[aria-selected="true"]{color:var(--text)}
@@ -98,14 +98,9 @@ main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter
 .save-bar button,.mobile-top button{min-height:44px;min-width:44px}
 #pendingLabel{flex:1}
 @media(min-width:769px) and (max-width:1023px){
- .shell{grid-template-columns:70px minmax(0,1fr)}
- aside{padding:0 4px}.brand{font-size:0}.brand img{width:30px}
- aside .group,aside .search kbd,aside .search input,aside .sidefoot small,aside .chevron{display:none}
- aside nav button,aside .search{font-size:0;justify-content:center;min-height:44px}
- aside .search button{min-width:44px;min-height:44px;justify-content:center}
- aside nav button svg,aside .search svg{width:20px;height:20px}
- aside nav button>span:last-child{display:none} aside nav [data-nav-group]>p{display:none}
- .sidefoot{padding:4px}.instance-menu{left:0}aside nav .nav-icon{font-size:20px}
+ .shell{grid-template-columns:180px minmax(0,1fr)}
+ .search kbd{display:none}
+ .search input{padding-right:36px}
 }
 @media(max-width:768px){
  .shell{display:block;height:100dvh;min-height:0}
@@ -114,10 +109,10 @@ main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter
  .mobile-brand{flex:1;font-weight:600}.mobile-top button,.bottom-nav button,.save-bar button{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px}
  .workspace{margin:0;border:0;border-radius:0;height:100%;min-height:0}
  main{padding:16px 12px calc(90px + env(safe-area-inset-bottom))}
- .bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;bottom:0;left:0;right:0;z-index:7;background:var(--side);border-top:1px solid var(--line);padding:4px 4px env(safe-area-inset-bottom)}
- .bottom-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:52px;border:0;background:transparent;font-size:17px}
+ .bottom-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));position:fixed;bottom:0;left:0;right:0;z-index:7;background:var(--side);border-top:1px solid var(--line);padding:4px 4px env(safe-area-inset-bottom)}
+ .bottom-nav button{display:flex;align-items:center;justify-content:center;min-height:52px;border:0;background:transparent;font-size:12px;font-weight:500;color:var(--muted-foreground)}
  .bottom-nav span{font-size:11px;overflow-wrap:anywhere}
- .bottom-nav button[aria-current="page"]{color:var(--foreground);box-shadow:none}
+ .bottom-nav button[aria-current="page"]{color:var(--foreground);background:var(--muted);box-shadow:none}
  .save-bar:not([hidden]){bottom:calc(64px + env(safe-area-inset-bottom));left:8px;right:8px}
  body:has(.save-bar:not([hidden])) main{padding-bottom:170px}
  .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -136,9 +131,10 @@ main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter
 #settings{display:flex;flex-direction:column;gap:var(--space-stack)}
 .settings-section h2{margin:0;line-height:1.4}
 .settings-section p{margin:0;font-size:12px;line-height:20px}
-.settings-section>label,#accountLogin label,#repoOverrides label,#channels label:not(:has(input[type=checkbox])){display:grid;gap:4px;font-size:12px;font-weight:500}
-#channels,#repoOverrides{display:flex;flex-direction:column;gap:12px}
-#channels label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);padding:8px 12px;font-size:14px}
+.settings-section>label,#accountLogin label,#repoOverrides label{display:grid;gap:4px;font-size:12px;font-weight:500}
+#channels label,#integrationList label{display:grid;gap:4px;font-size:12px;font-weight:500}
+#channels label.flex,#integrationList label.flex{display:flex}
+#repoOverrides{display:flex;flex-direction:column;gap:12px}
 #repoOverrides .settings-section{gap:12px}
 .settings-section .button{align-self:flex-start}
 .settings-section h2,.card h2{font-size:14px;font-weight:500}
@@ -153,17 +149,8 @@ main{overflow-wrap:anywhere;min-height:0;flex:1;overflow-y:auto;scrollbar-gutter
 .health-row{flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)}
 .health-meta{flex-basis:100%;color:var(--muted-foreground);font-size:12px}
 .health-meta:empty{display:none}
-#integrationList{display:flex;flex-direction:column;gap:8px}
-.integration-card{margin:0;background:var(--card);padding:12px}
-.integration-identity{display:flex;align-items:center;gap:8px;min-width:0}
-.integration-identity strong{font-size:14px;font-weight:500}
 .provider-mark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;color:var(--muted-foreground);font-size:12px}
 .provider-mark svg{width:16px;height:16px}
-.integration-card summary{cursor:pointer;list-style:none;flex-wrap:wrap}
-.integration-card summary::-webkit-details-marker{display:none}
-.integration-card summary:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.integration-card[open] summary{margin-bottom:12px}
-.integration-card>input,.integration-card>button{margin-top:8px}
 .memory-row{border-bottom:1px solid var(--border);padding:8px 0;align-items:flex-start}
 .memory-row p{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
 #memoryList{color:var(--muted-foreground);font-size:12px}
@@ -193,4 +180,8 @@ aside svg,.mobile-top svg,.bottom-nav svg,.menu-item svg{width:16px;height:16px;
 .button:hover:not(:disabled){filter:brightness(.92)}
 button:disabled{cursor:not-allowed;opacity:.5}
 input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--destructive)}
+a.button{text-decoration:none}
+a.button svg,.button svg{width:14px;height:14px;flex:none}
+.wizard-card a.button{justify-content:center}
+.metrics [data-slot="card"]{display:flex;flex-direction:column;gap:4px}
 `;

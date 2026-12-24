@@ -42,7 +42,7 @@ describe("configuração do operador", () => {
 
     const config = defaultBotConfig();
     config.persona = { name: "Luna", instructions: "Seja direta." };
-    config.provider = { baseUrl: "https://api.example.com/v1", model: "m1", profiles: [], fallback: [] };
+    config.provider = { ...config.provider, baseUrl: "https://api.example.com/v1", model: "m1", profiles: [], fallback: [] };
     config.channels.telegram = { enabled: false, allowedUsers: ["42"], allowedThreads: [] };
     config.budgets = { tokensPerDay: 1000 };
     const saved = saveBotConfig(path, config);
