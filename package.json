@@ -43,7 +43,12 @@
     "assets/banner.svg",
     "assets/social-preview.png",
     "assets/favicon.ico",
-    "assets/vectora-ui.css"
+    "assets/vectora-ui.css",
+    "assets/JetBrainsMono-Regular.woff2",
+    "assets/JetBrainsMono-Italic.woff2",
+    "assets/JetBrainsMono-Bold.woff2",
+    "assets/JetBrainsMono-BoldItalic.woff2",
+    "assets/JetBrainsMono-OFL.txt"
   ],
   "engines": {
     "node": ">=24.0.0"

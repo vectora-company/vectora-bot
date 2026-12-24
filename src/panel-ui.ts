@@ -18,6 +18,20 @@ export function renderPanel(locale: Locale): string {
   const section = (title: keyof typeof m, content: string, description?: keyof typeof m) =>
     vectoraSection(t(title), content, description ? t(description) : undefined);
   const field = (label: keyof typeof m, control: string) => vectoraField(t(label), control);
+  // Página IA e Decision Models unificada como Bruno definiu: providers/
+  // routers do Vectora primeiro, IA Models e Decision Models depois.
+  // Providers sem backend no Bot mostram o estado honesto de indisponível.
+  const providerSection = (title: keyof typeof m, description: keyof typeof m, endpoint: string) =>
+    section(title,
+      `<div class="flex flex-wrap items-center justify-between gap-3"><span class="settings-status" data-tone="warning">${t("provider_unavailable")}</span>` +
+      `<span class="font-mono text-xs text-muted-foreground">${endpoint}</span></div>` +
+      `<p class="text-xs text-muted-foreground">${t("provider_unavailable_help")}</p>` +
+      `<div class="flex flex-wrap items-center gap-2"><input type="search" disabled placeholder="${t("filter_detected_models")}" aria-label="${t("filter_detected_models")}" class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm">` +
+      `<button type="button" disabled class="button" data-variant="outline">${t("detect_models")}</button></div>` +
+      `<p class="text-2xs font-medium uppercase tracking-wide text-muted-foreground">${t("registered_models")}</p>` +
+      `<p class="text-xs text-muted-foreground">${t("registered_models_empty")}</p>`, description);
+  const decisionSurfaces = (["surface_hitl","surface_subagents","surface_plan_mode","surface_kanban","surface_browser","surface_mcp","surface_terminal","surface_network","surface_background","surface_connectors"] as const)
+    .map(key => `<label class="flex items-center gap-2 text-xs text-foreground"><input type="checkbox" disabled> ${t(key)}</label>`).join("");
   const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
   function renderSidebar() {
     const groups = [...new Set(PANEL_VIEWS.map(view => view.group))];
@@ -91,19 +105,32 @@ ${section("turns", `<div id="turnStatus" class="text-xs text-muted-foreground">$
 <form id="settings">
 ${vectoraStack("persona", section("persona", field("name", '<input id="personaName">') +
   field("instructions", '<textarea id="personaInstructions" rows="7"></textarea>')))}
-${vectoraStack("provider", section("chat_model",
+${vectoraStack("provider",
+  providerSection("provider_llamacpp_title", "provider_llamacpp_desc", "http://127.0.0.1:18080/v1") +
+  providerSection("provider_ollama_title", "provider_ollama_desc", "http://127.0.0.1:11434") +
+  providerSection("provider_dmr_title", "provider_dmr_desc", "http://127.0.0.1:12434") +
+  providerSection("provider_hf_title", "provider_hf_desc", "huggingface.co") +
+  providerSection("provider_openrouter_title", "provider_openrouter_desc", "https://openrouter.ai/api/v1") +
+  providerSection("provider_ninerouter_title", "provider_ninerouter_desc", "http://localhost:20128/v1") +
+  section("ai_models_title", `<p class="text-xs text-muted-foreground">${t("ai_models_desc")}</p>`) +
+  section("chat_primary_title",
   field("provider_url", '<input id="providerBaseUrl" type="url" placeholder="https://api.openai.com/v1">') +
-  field("model", '<input id="providerModel">') + `<p class="text-xs text-muted-foreground">${t("credentials")}</p>`) +
+  field("model", '<input id="providerModel">') + `<p class="text-xs text-muted-foreground">${t("credentials")}</p>`, "chat_primary_help") +
+  section("provider_profiles_title",
+  `<div class="flex flex-wrap items-start justify-between gap-3"><p class="text-xs text-muted-foreground">${t("profile_help")}</p>
+  ${vectoraButton(t("add_profile"), "addProfile", "outline")}</div><div id="profileList" class="space-y-6"></div>`) +
+  section("fallback", field("fallback_lines", '<textarea id="providerFallback" rows="3"></textarea>')) +
+  section("decision_models_title",
+  `<div class="flex flex-wrap items-center justify-between gap-3"><span class="settings-status" data-tone="warning">${t("provider_unavailable")}</span></div>` +
+  `<p class="text-xs text-muted-foreground">${t("decision_models_unavailable")}</p>` +
+  `<p class="text-xs font-medium text-foreground">${t("decision_surfaces")}</p>` +
+  `<div class="grid gap-2 sm:grid-cols-2">${decisionSurfaces}</div>`, "decision_models_desc") +
   (["embeddings", "transcription"] as const).map(kind =>
     section(kind === "embeddings" ? "embeddings_title" : "transcription_title",
       field("provider_url", `<input id="${kind}Url" type="url">`) +
       field("model", `<input id="${kind}Model">`) +
       field("protocol", `<input id="${kind}Protocol">`),
-      "media_help")).join("") +
-  section("provider_profiles_title",
-  `<div class="flex flex-wrap items-start justify-between gap-3"><p class="text-xs text-muted-foreground">${t("profile_help")}</p>
-  ${vectoraButton(t("add_profile"), "addProfile", "outline")}</div><div id="profileList" class="space-y-6"></div>`) +
-  section("fallback", field("fallback_lines", '<textarea id="providerFallback" rows="3"></textarea>')))}
+      "media_help")).join(""))}
 ${vectoraStack("repositoriesPage", section("repositories",
   field("repo_mode", `<select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select>`) +
   field("repo_lines", '<textarea id="repositories" rows="6"></textarea>')) +
