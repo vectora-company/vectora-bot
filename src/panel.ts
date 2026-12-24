@@ -80,7 +80,7 @@ export class ControlPanel {
     response.setHeader("X-Frame-Options", "DENY");
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("Content-Security-Policy",
-      "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   }
   private json(response: ServerResponse, status: number, value: unknown): void {
     this.headers(response, "application/json; charset=utf-8");
@@ -166,7 +166,7 @@ export class ControlPanel {
   }
 
   private asset(response: ServerResponse, name: string): boolean {
-    if (!["logo.png", "logo.svg", "banner.svg", "favicon.ico", "social-preview.png"].includes(name)) return false;
+    if (!["logo.png", "logo.svg", "banner.svg", "favicon.ico", "social-preview.png", "vectora-ui.css"].includes(name)) return false;
     const roots = [
       resolve(dirname(fileURLToPath(import.meta.url)), "../assets"),
       resolve(process.cwd(), "assets"),
@@ -174,7 +174,7 @@ export class ControlPanel {
     const path = roots.map((root) => join(root, name)).find((candidate) => existsSync(candidate));
     if (!path) return false;
     const types: Record<string, string> = {
-      ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+      ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".css": "text/css; charset=utf-8",
     };
     this.headers(response, types[name.slice(name.lastIndexOf("."))] ?? "application/octet-stream");
     response.writeHead(200).end(readFileSync(path));

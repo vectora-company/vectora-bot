@@ -117,13 +117,14 @@ dialog.addEventListener("close",()=>{if(searchReturn?.focus)searchReturn.focus()
 function filterSidebar(){
  const query=$("sidebarSearch").value.trim().toLocaleLowerCase();
  const nav=document.querySelector("aside nav");
- let group=null, visible=0;
- for(const el of nav.children){
-  if(el.classList.contains("group")){if(group)group.hidden=visible===0;group=el;visible=0;continue}
-  el.hidden=!!query&&!el.textContent.toLocaleLowerCase().includes(query);
-  if(!el.hidden)visible++;
+ for(const group of nav.querySelectorAll("[data-nav-group]")){
+  let visible=0;
+  for(const el of group.querySelectorAll("[data-page]")){
+   el.hidden=!!query&&!el.textContent.toLocaleLowerCase().includes(query);
+   if(!el.hidden)visible++;
+  }
+  group.hidden=visible===0;
  }
- if(group)group.hidden=visible===0;
 }
 $("sidebarSearch").addEventListener("input",filterSidebar);
 $("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
@@ -340,11 +341,13 @@ function renderHealth(health){
   disconnected:labels.disconnected,unknown:labels.unknown,running:labels.running,unavailable:labels.disconnected};
  const date=n=>n?new Date(n).toLocaleString(document.documentElement.lang):labels.unknown;
  const row=(title,state,detail,tone)=>{
-  const line=document.createElement("div");line.className="settings-row health-row";
-  const name=document.createElement("span");name.textContent=title;line.append(name);
-  const badge=document.createElement("span");badge.className="settings-status";badge.dataset.tone=tone;
-  badge.textContent=state;line.append(badge);
-  const meta=document.createElement("small");meta.className="health-meta";meta.textContent=detail;line.append(meta);box.append(line);
+  const templates=$("healthRowTemplates").content;
+  const source=templates.querySelector('[data-tone="'+tone+'"]')||templates.firstElementChild;
+  const line=source.cloneNode(true);
+  line.querySelector("[data-row-title]").textContent=title;
+  line.querySelector('[data-slot="settings-status"]').textContent=state;
+  const meta=line.querySelector("[data-row-detail]");meta.textContent=detail;if(!detail)meta.remove();
+  box.append(line);
  };
  for(const c of health.channels){
   const state=names[c.connection]||labels.unknown;
