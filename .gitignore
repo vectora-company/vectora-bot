@@ -16,3 +16,10 @@ data/
 .idea/
 
 dist/
+__pycache__/
+*.pyc
+.sconsign.dblite
+
+# Inlang compiler cache and generated project metadata
+project.inlang/*
+!project.inlang/settings.json

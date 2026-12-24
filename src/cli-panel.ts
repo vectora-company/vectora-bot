@@ -4,6 +4,10 @@ import { ControlPanel } from "./panel.js";
 import { assertStrongToken, botConfigPath, resolveEnvSecrets } from "./operator-config.js";
 import { SessionStore } from "./session-store.js";
 
+export function panelServicesUrl(env: NodeJS.ProcessEnv): string {
+  return env.VECTORA_SERVICES_URL?.trim() || "https://services.vectora.company";
+}
+
 export async function runCliPanel(rawEnv: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<void> {
   const env = resolveEnvSecrets(rawEnv);
   const host = env.VECTORA_PANEL_HOST?.trim() || "127.0.0.1";
@@ -20,11 +24,10 @@ export async function runCliPanel(rawEnv: NodeJS.ProcessEnv, signal?: AbortSigna
     store,
     configPath: botConfigPath(env),
     token,
-    ...(env.VECTORA_SERVICES_URL?.trim() ? { servicesUrl: env.VECTORA_SERVICES_URL.trim() } : {}),
+    servicesUrl: panelServicesUrl(env),
   });
   const address = await panel.listen(host, port);
   console.error(`Vectora Bot painel (sem chat): http://${address.host}:${address.port}`);
-  if (!configuredToken) console.error(`Token local efêmero do painel: ${token}`);
   try {
     await new Promise<void>((resolveWait) => {
       if (signal) {

@@ -1,0 +1,42 @@
+import { Script } from "node:vm";
+import { describe, expect, it } from "vitest";
+import { PANEL_HTML, panelLocale, renderPanel } from "./panel-ui.js";
+
+describe("panel interface", () => {
+  it("provides navigation to every settings view without a banner or token fields", () => {
+    for (const page of ["overview", "persona", "provider", "channelsPage", "repositoriesPage", "policy"]) {
+      expect(PANEL_HTML).toContain(`data-page="${page}"`);
+      expect(PANEL_HTML).toContain(`data-view="${page}"`);
+    }
+    expect(PANEL_HTML).toContain("<aside");
+    expect(PANEL_HTML).not.toContain("banner.svg");
+    expect(PANEL_HTML).not.toContain('type="password"');
+  });
+
+  it("ships valid browser JavaScript", () => {
+    const script = PANEL_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    expect(script).toBeTruthy();
+    expect(() => new Script(script!)).not.toThrow();
+  });
+
+  it("includes the instance menu and all three theme choices", () => {
+    expect(PANEL_HTML).toContain('aria-controls="instanceMenu"');
+    for (const theme of ["light", "dark", "system"]) {
+      expect(PANEL_HTML).toContain(`data-theme-choice="${theme}"`);
+    }
+    expect(PANEL_HTML).toContain('id="signOut"');
+  });
+
+  it("renders each locale with real Unicode and a valid browser script", () => {
+    for (const [locale, title] of [["pt", "Visão geral"], ["en", "Overview"], ["es", "Vista general"]] as const) {
+      const html = renderPanel(locale);
+      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html).toContain(title);
+      expect(html).not.toContain(String.fromCharCode(92) + "u00");
+      const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+      expect(() => new Script(script!)).not.toThrow();
+    }
+    expect(panelLocale("pt-BR")).toBe("pt");
+    expect(panelLocale("unknown")).toBe("pt");
+  });
+});

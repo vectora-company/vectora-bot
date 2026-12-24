@@ -5,9 +5,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBotConfig, migrateBotConfig, saveBotConfig } from "./bot-config.js";
-import { ServicesIdentity } from "./services-identity.js";
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
+import { panelLocale, renderPanel } from "./panel-ui.js";
 
 export interface PanelOptions {
   store: SessionStore;
@@ -20,8 +20,6 @@ export interface PanelOptions {
 interface Session { csrf: string; expires: number; account?: string; bearer?: boolean }
 const KNOWN_CHANNELS = new Set(["telegram", "slack", "discord", "whatsapp"]);
 const MAX_PANEL_SESSIONS = 32;
-const LOGIN_WINDOW_MS = 5 * 60_000;
-const LOGIN_MAX_FAILURES = 10;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -29,7 +27,6 @@ const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 export class ControlPanel {
   readonly server: Server;
   private readonly sessions = new Map<string, Session>();
-  private readonly loginFailures = new Map<string, number[]>();
   private readonly now: () => number;
   constructor(private readonly options: PanelOptions) {
     if (options.token.length < 16) throw new Error("Token do painel precisa de ao menos 16 caracteres");
@@ -173,37 +170,31 @@ export class ControlPanel {
       return this.json(response, 200, { ok: true, version: VERSION, chat: false });
     }
     if (request.method === "GET" && url.pathname === "/") {
+      const selected = url.searchParams.get("lang");
+      const cookie = /(?:^|;\s*)PARAGLIDE_LOCALE=([a-zA-Z-]+)/.exec(request.headers.cookie ?? "")?.[1];
+      const locale = panelLocale(selected ?? cookie ?? request.headers["accept-language"]?.split(",")[0]?.split(";")[0]);
+      if (selected) response.setHeader("Set-Cookie", `PARAGLIDE_LOCALE=${locale}; Path=/; SameSite=Strict; Max-Age=31536000`);
       this.headers(response, "text/html; charset=utf-8");
-      response.writeHead(200).end(PANEL_HTML); return;
+      response.writeHead(200).end(renderPanel(locale)); return;
     }
-    if (request.method === "POST" && url.pathname === "/api/login") {
-      const remote = request.socket.remoteAddress ?? "unknown";
-      const failures = (this.loginFailures.get(remote) ?? [])
-        .filter((at) => at > this.now() - LOGIN_WINDOW_MS);
-      this.loginFailures.set(remote, failures);
-      if (failures.length >= LOGIN_MAX_FAILURES)
-        return this.json(response, 429, { error: "muitas tentativas; tente mais tarde" });
-      const fail = (status: number, error: string) => {
-        failures.push(this.now());
-        return this.json(response, status, { error });
-      };
-      const input = await this.body(request) as { token?: string; accountToken?: string };
-      // O token local do operador é sempre exigido: uma conta Services
-      // válida (inclusive free) nunca substitui a credencial local; ela
-      // entra no máximo como segundo fator opcional.
-      if (!input.token || !equal(input.token, this.options.token))
-        return fail(401, "token inválido");
-      let account: string | undefined;
-      if (input.accountToken) {
-        if (!this.options.servicesUrl) return this.json(response, 400, { error: "Services não configurado" });
-        const license = await new ServicesIdentity(this.options.servicesUrl, this.options.fetch)
-          .validate(input.accountToken);
-        if (!license.valid) return fail(401, "conta inválida");
-        account = license.tier ?? "free";
-      }
-      this.loginFailures.delete(remote);
-      for (const [id, existing] of this.sessions)
-        if (existing.expires <= this.now()) this.sessions.delete(id);
+    if (request.method === "GET" && url.pathname === "/api/session") {
+      // A sessão automática só existe no listener de loopback. Rejeita
+      // origens externas e Host arbitrário para impedir DNS rebinding.
+      const address = this.server.address();
+      if (!address || typeof address === "string" ||
+          !["127.0.0.1", "::1"].includes(address.address))
+        return this.json(response, 401, { error: "sessão local indisponível" });
+      const hosts = [`127.0.0.1:${address.port}`, `localhost:${address.port}`, `[::1]:${address.port}`];
+      const host = request.headers.host ?? "";
+      const site = request.headers["sec-fetch-site"];
+      const origin = request.headers.origin;
+      if (!hosts.includes(host) || (site && !["same-origin", "none"].includes(String(site))) ||
+          (origin && origin !== `http://${host}`))
+        return this.json(response, 403, { error: "origem inválida" });
+      const existing = this.session(request);
+      if (existing) return this.json(response, 200, { csrf: existing.csrf });
+      for (const [id, entry] of this.sessions)
+        if (entry.expires <= this.now()) this.sessions.delete(id);
       while (this.sessions.size >= MAX_PANEL_SESSIONS) {
         const oldest = this.sessions.keys().next().value;
         if (oldest === undefined) break;
@@ -211,14 +202,10 @@ export class ControlPanel {
       }
       const id = randomBytes(32).toString("base64url");
       const csrf = randomBytes(32).toString("base64url");
-      this.sessions.set(id, {
-        csrf, expires: this.now() + 8 * 60 * 60_000,
-        ...(account ? { account } : {}),
-      });
-      const secure = request.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+      this.sessions.set(id, { csrf, expires: this.now() + 8 * 60 * 60_000 });
       response.setHeader("Set-Cookie",
-        `vectora_panel=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}`);
-      return this.json(response, 200, { csrf, mode: account ? "services" : "self-hosted" });
+        `vectora_panel=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800`);
+      return this.json(response, 200, { csrf });
     }
     const session = this.authorized(request);
     if (!session) return this.json(response, 401, { error: "não autorizado" });
@@ -247,56 +234,3 @@ export class ControlPanel {
     return this.json(response, 404, { error: "rota não encontrada" });
   }
 }
-
-const PANEL_HTML = `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vectora Bot — painel de controle</title>
-<meta name="description" content="Configure e monitore o Vectora Bot self-hosted. Conversas e aprovações ficam nos canais.">
-<meta property="og:title" content="Vectora Bot — painel de controle">
-<meta property="og:description" content="Agente self-hosted nos seus canais, com o seu modelo.">
-<meta property="og:image" content="/assets/social-preview.png">
-<link rel="icon" href="/assets/favicon.ico">
-<style>
-body{font-family:system-ui,sans-serif;margin:0;background:#171020;color:#f5eefc}
-main{max-width:920px;margin:auto;padding:28px}img.banner{width:100%;border-radius:18px}
-.card{background:#241832;border:1px solid #4b3566;border-radius:16px;padding:20px;margin:18px 0}
-label{display:block;margin:12px 0}input,textarea,select{width:100%;box-sizing:border-box;padding:10px;border-radius:8px}
-button{background:#8b5cf6;color:white;border:0;border-radius:9px;padding:11px 18px;cursor:pointer}
-pre{white-space:pre-wrap}.muted{color:#cbb9df}
-</style></head><body><main>
-<img class="banner" src="/assets/banner.svg" alt="Vectora Bot — self-hosted agent in your channels">
-<section class="card"><h1>Painel de controle</h1>
-<p>Configure persona, provider, canais e repositórios e monitore filas e saúde.
-<strong>Não há chat aqui:</strong> conversas e aprovações continuam no GitHub, WhatsApp, Slack, Discord e Telegram.</p>
-<label>Token local do painel <input id="token" type="password" autocomplete="current-password"></label>
-<label>Token da conta Vectora (opcional) <input id="accountToken" type="password"></label>
-<button id="login">Entrar</button> <button id="logout">Sair</button><p id="message" class="muted"></p></section>
-<section class="card"><h2>Estado</h2><pre id="status">Entre para carregar.</pre></section>
-<section class="card"><h2>Configuração versionada</h2>
-<p class="muted">Segredos nunca entram neste arquivo; tokens continuam no ambiente do operador.</p>
-<label>Nome da persona <input id="personaName"></label>
-<label>Instruções da persona <textarea id="personaInstructions" rows="5"></textarea></label>
-<label>Base URL do provider <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
-<label>Modelo <input id="providerModel"></label>
-<label>Idioma <input id="language"></label>
-<label>Modo de repositórios <select id="repositoriesMode">
-<option value="all">all — todos os da instalação</option>
-<option value="selected">selected — só os listados</option></select></label>
-<label>Repositórios, um por linha <textarea id="repositories" rows="6"></textarea></label>
-<label>Orçamento de tokens/dia (vazio = sem teto) <input id="tokensPerDay" type="number" min="1"></label>
-<label>Orçamento de tokens/dia por usuário <input id="tokensPerDayPerUser" type="number" min="1"></label>
-<p class="muted">Perfis de provider, fallback ordenado, embeddings e transcrição vivem neste mesmo
-arquivo versionado (provider.profiles/fallback, embeddings, transcription); chaves só do ambiente.</p>
-<label>Regras globais <textarea id="rules" rows="6"></textarea></label>
-<div id="channels"></div>
-<button id="save">Salvar configuração</button></section>
-</main><script>
-let csrf="", config=null;
-const $=id=>document.getElementById(id);
-async function api(path,options={}){const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data}
-$("login").onclick=async()=>{try{const r=await api("/api/login",{method:"POST",body:JSON.stringify({token:$("token").value,accountToken:$("accountToken").value||undefined})});csrf=r.csrf;$("message").textContent="Autenticado em modo "+r.mode;$("status").textContent=JSON.stringify(await api("/api/status"),null,2);config=await api("/api/config");fill()}catch(e){$("message").textContent=e.message}};
-function fill(){$("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;$("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";$("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;$("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;$("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";$("channels").innerHTML=Object.keys(config.channels).map(name=>'<label><input type="checkbox" data-channel="'+name+'" '+(config.channels[name].enabled?"checked":"")+'> '+name+' habilitado</label><label>Usuários permitidos em '+name+', um por linha (vazio = ambiente)<textarea data-allowed="'+name+'" rows="3">'+config.channels[name].allowedUsers.join("\\n")+'</textarea></label>').join("")}
-$("logout").onclick=async()=>{try{await api("/api/logout",{method:"POST"});csrf="";$("message").textContent="Sessão encerrada."}catch(e){$("message").textContent=e.message}};
-$("save").onclick=async()=>{try{config.persona={name:$("personaName").value,instructions:$("personaInstructions").value};config.provider={...config.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};config.language=$("language").value;config.repositories={mode:$("repositoriesMode").value,names:$("repositories").value.split("\\n").map(x=>x.trim()).filter(Boolean)};config.rules=$("rules").value;config.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};document.querySelectorAll("[data-channel]").forEach(el=>config.channels[el.dataset.channel].enabled=el.checked);document.querySelectorAll("[data-allowed]").forEach(el=>config.channels[el.dataset.allowed].allowedUsers=el.value.split("\\n").map(x=>x.trim()).filter(Boolean));config=await api("/api/config",{method:"PUT",body:JSON.stringify(config)});$("message").textContent=config.notice||"Configuração salva."}catch(e){$("message").textContent=e.message}};
-</script></body></html>`;

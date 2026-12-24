@@ -71,7 +71,9 @@ jobs:
           VECTORA_TEST_ENGINE: "1"
         run: |
           python -m pip install scons pre-commit
-          scons lint
+          python -m unittest discover -s scripts -p 'test_*.py'
+          scons
+          scons lint typecheck test
           pre-commit run --all-files
           scons build
       - name: Build and smoke-test the CLI
@@ -108,7 +110,10 @@ jobs:
             node bin/vectora-bot.js panel & panel_pid=$!
           trap 'kill $panel_pid' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18787/healthz && break; sleep 1; done
-          curl -fsS http://127.0.0.1:18787/ | grep -q "Painel de controle"
+          curl -fsS 'http://127.0.0.1:18787/?lang=pt' -o "$clean/panel.html"
+          grep -q 'id="instanceToggle"' "$clean/panel.html"
+          curl -fsS -c "$clean/cookies" http://127.0.0.1:18787/api/session | grep -q '"csrf"'
+          curl -fsS -b "$clean/cookies" http://127.0.0.1:18787/api/config | grep -q '"repositoryOverrides"'
           curl -fsS http://127.0.0.1:18787/assets/banner.svg | grep -qi "<svg"
           kill $panel_pid
 
