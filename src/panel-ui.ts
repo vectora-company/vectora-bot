@@ -26,6 +26,10 @@ const PROVIDER_TITLES = {
   ninerouter: ["provider_ninerouter_title", "provider_ninerouter_desc"],
 } as const;
 
+
+const GITHUB_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>`;
+const GOOGLE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.66-.22-2.45H12v4.64h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.09 3.57-5.16 3.57-8.81z"/><path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.87-3c-1.07.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.96H1.29v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.27 14.28A7.2 7.2 0 0 1 4.89 12c0-.79.14-1.56.38-2.28V6.62H1.29a12 12 0 0 0 0 10.76l3.98-3.1z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.35.61 4.6 1.8l3.42-3.42A11.98 11.98 0 0 0 12 0 12 12 0 0 0 1.29 6.62l3.98 3.1C6.22 6.87 8.87 4.76 12 4.76z"/></svg>`;
+
 export function renderPanel(locale: Locale): string {
   const t = (key: keyof typeof m) => m[key]({}, { locale });
   const labels = Object.fromEntries(Object.keys(m).map((key) => [key, t(key as keyof typeof m)]));
@@ -82,7 +86,14 @@ export function renderPanel(locale: Locale): string {
   const mobileNav = PANEL_VIEWS.filter(view => view.primary).map(view =>
     '<button data-page="' + view.id + '"><span>' + t(view.title) + '</span></button>'
   ).join("") + '<button data-page="morePage"><span>' + t("more") + '</span></button>';
-  const createAccount =
+  const oauthButtons = (context: string) =>
+    `<div class="oauth-buttons" data-oauth-buttons="${context}" hidden>` +
+    `<button type="button" class="button oauth-button" data-variant="outline" data-oauth-provider="github" data-oauth-context="${context}" hidden>${GITHUB_ICON}<span>${t("continue_github")}</span></button>` +
+    `<button type="button" class="button oauth-button" data-variant="outline" data-oauth-provider="google" data-oauth-context="${context}" hidden>${GOOGLE_ICON}<span>${t("continue_google")}</span></button>` +
+    `<p class="oauth-status text-xs text-muted-foreground" data-oauth-status="${context}" role="status" aria-live="polite" hidden></p>` +
+    `<button type="button" class="button" data-variant="ghost" data-oauth-cancel="${context}" hidden>${t("oauth_cancel")}</button></div>`;
+  const createAccount = (context: string) =>
+    oauthButtons(context) +
     `<p class="text-xs text-muted-foreground">${t("create_account_help")}</p>` +
     `<a class="button" data-variant="outline" href="https://vectora.company/auth/signup" target="_blank" rel="noopener noreferrer">${t("create_account")} ${panelIcon("ExternalLink")}</a>`;
   return `<!doctype html>
@@ -105,7 +116,7 @@ ${vectoraSearch(t("search_category"))}<kbd>Ctrl K</kbd></div>
 ${renderSidebar()}
 <div class="sidefoot">
 <div class="instance-menu" id="instanceMenu" hidden>
-<div class="menu-heading"><div class="avatar">VB</div><div>Vectora Bot<small>${t("local")}</small></div></div>
+<div class="menu-heading"><div class="avatar" data-account-avatar></div><div class="account-identity"><span data-account-name>${t("loading")}</span><small data-account-email></small><small data-account-plan></small></div></div>
 <hr class="menu-divider">
 <div class="theme-row">${t("theme")}<div class="theme-options" role="group" aria-label="${t("theme")}">
 <button type="button" data-theme-choice="light" title="${t("light")}">${panelIcon("Sun")}</button>
@@ -118,13 +129,15 @@ ${renderSidebar()}
 <a class="menu-item" href="https://github.com/vectora-company/vectora-bot/issues" target="_blank" rel="noopener noreferrer">${panelIcon("LifeBuoy")} ${t("support")} ↗</a>
 <hr class="menu-divider">
 <button class="menu-item" id="signOut">${panelIcon("LogOut")} ${t("logout")}</button>
+<hr class="menu-divider">
+<div class="menu-version">Vectora Bot · <span id="version">${t("instance")}</span></div>
 </div>
-<button class="instance-toggle" id="instanceToggle" aria-expanded="false" aria-controls="instanceMenu">
-<div class="avatar">VB</div><div>Vectora Bot<small>${t("local")} · <span id="version">${t("instance")}</span></small></div><span class="chevron">${panelIcon("ChevronsUpDown")}</span>
+<button class="instance-toggle" id="instanceToggle" aria-expanded="false" aria-controls="instanceMenu" aria-label="${t("account_menu")}">
+<div class="avatar" data-account-avatar></div><div class="account-identity"><span data-account-name>${t("loading")}</span><small data-account-email></small></div><span class="chevron">${panelIcon("ChevronsUpDown")}</span>
 </button></div>
 </aside>
 <div class="workspace">
-<div class="mobile-top"><span class="mobile-brand">Vectora Bot</span><button id="mobileSearch" type="button">${panelIcon("Search")} <span class="sr-only">${t("search")}</span></button><button data-page="accountPage" type="button" aria-label="${t("account")}">VB</button></div>
+<div class="mobile-top"><span class="mobile-brand">Vectora Bot</span><button id="mobileSearch" type="button">${panelIcon("Search")} <span class="sr-only">${t("search")}</span></button><button data-page="accountPage" type="button" aria-label="${t("account")}"><span class="avatar" data-account-avatar></span></button></div>
 <main>
 <template id="healthRowTemplates">${vectoraStatusTemplate()}</template>
 <section id="morePage" hidden></section>
@@ -209,7 +222,7 @@ ${field("password", '<input id="accountPassword" type="password" autocomplete="c
 <div class="flex flex-wrap gap-2">${vectoraButton(t("account_login"), "accountConnect")}</div>
 ${field("account_token", '<input id="accountToken" type="password" autocomplete="off">')}
 <div class="flex flex-wrap gap-2">${vectoraButton(t("account_token_login"), "accountTokenConnect", "outline")}</div>
-${createAccount}</div>
+${createAccount("account")}</div>
 ${vectoraButton(t("account_disconnect"), "accountDisconnect", "outline", true)}`))}
 
 <section data-view="integrationsPage" hidden>
@@ -239,7 +252,7 @@ ${vectoraButton(t("discard"), "discard", "outline")}${vectoraButton(t("save"), "
 ${field("email", '<input id="wizardEmail" type="email" autocomplete="username">')}
 ${field("password", '<input id="wizardPassword" type="password" autocomplete="current-password">')}
 ${vectoraButton(t("account_login"), "wizardConnect")}
-${createAccount}
+${createAccount("wizard")}
 <p class="wizard-or">${t("wizard_or")}</p>
 ${field("account_token", '<input id="wizardToken" type="password" autocomplete="off">')}
 ${vectoraButton(t("account_token_login"), "wizardTokenConnect", "outline")}

@@ -125,3 +125,42 @@ describe("sidebar e wizard estilo Vectora", () => {
     expect(HTML_SETTINGS).toContain("w-8 h-8 rounded-md bg-muted");
   });
 });
+
+describe("rodapé com usuário logado e login social", () => {
+  it("footer and menu heading are the logged user, not Vectora Bot/Local", () => {
+    const sidefoot = HTML_SETTINGS.slice(HTML_SETTINGS.indexOf('class="sidefoot"'),
+      HTML_SETTINGS.indexOf("</aside>"));
+    expect(sidefoot).not.toContain(">Vectora Bot<");
+    expect(sidefoot).not.toContain("VB");
+    expect(sidefoot).not.toContain(">Local");
+    expect(sidefoot.match(/data-account-name/g)?.length).toBe(2);
+    expect(sidefoot.match(/data-account-email/g)?.length).toBe(2);
+    expect(sidefoot.match(/data-account-avatar/g)?.length).toBe(2);
+    for (const label of ["Tema", "Preferências", "Documentação", "Suporte", "Encerrar sessão"])
+      expect(sidefoot).toContain(label);
+    // Nome quando existe, e-mail como fallback, nunca a instância.
+    expect(HTML_SETTINGS).toContain("account?.name||account?.email");
+    expect(HTML_SETTINGS).toContain("account?.avatarUrl");
+  });
+  it("GitHub/Google buttons in wizard and create-account, in pt/en/es", () => {
+    for (const [locale, github, google] of [
+      ["pt", "Continuar com GitHub", "Continuar com Google"],
+      ["en", "Continue with GitHub", "Continue with Google"],
+      ["es", "Continuar con GitHub", "Continuar con Google"],
+    ] as const) {
+      const html = renderPanel(locale);
+      expect(html.split(github).length - 1).toBeGreaterThanOrEqual(2);
+      expect(html.split(google).length - 1).toBeGreaterThanOrEqual(2);
+      expect(html).toContain('data-oauth-buttons="wizard"');
+      expect(html).toContain('data-oauth-buttons="account"');
+      expect(html).toContain('data-oauth-provider="github"');
+      expect(html).toContain('data-oauth-provider="google"');
+    }
+    // Olho de senha e criar conta continuam.
+    expect(HTML_SETTINGS).toContain('data-eye-toggle="wizardPassword"');
+    expect(HTML_SETTINGS).toContain("https://vectora.company/auth/signup");
+    // Erros traduzidos por código do Services.
+    expect(HTML_SETTINGS).toContain("oauth_error_authorization_denied");
+    expect(HTML_SETTINGS).toContain("oauth_error_account_link_requires_verification");
+  });
+});
