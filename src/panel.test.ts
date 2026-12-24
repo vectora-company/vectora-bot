@@ -180,3 +180,59 @@ describe("control panel", () => {
     expect(await cancelled.json()).toMatchObject({ status: "connected" });
   });
 });
+
+describe("providers e decision ligados à Engine", () => {
+  it("detecta modelos, testa decisão e guarda chave só no cofre", async () => {
+    const calls: string[] = [];
+    const engine = {
+      llamaServerModels: async (settings: { base_url: string }) => {
+        calls.push("models:" + settings.base_url);
+        return { data: [{ id: "llama-local" }] };
+      },
+      llamaServerHealth: async () => ({ status: "ok" }),
+      layaHealth: async () => ({ status: "ok" }),
+      decisionEvaluate: async (_config: unknown, purpose: string) => ({
+        audit: { purpose, provider: "laya", model: null, mode: "shadow",
+          status: "ok", confidence: 0.9, elapsed_ms: 3, require_human: false },
+        answers: null, observed_answers: null,
+      }),
+    };
+    const fetcher = (async (url: string) => new Response(JSON.stringify(
+      String(url).includes("/api/tags")
+        ? { models: [{ name: "ollama-model" }] }
+        : { data: [{ id: "remote-model" }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    const base = await setup("127.0.0.1", { engine: engine as never, fetch: fetcher });
+    const { cookie, csrf } = await login(base);
+    const post = (path: string, body: unknown) => fetch(base + path, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json", "X-Vectora-CSRF": csrf },
+      body: JSON.stringify(body),
+    });
+    const llama = await (await post("/api/providers/llamacpp/detect",
+      { endpoint: "http://127.0.0.1:18080/v1" })).json() as { models: string[] };
+    expect(llama.models).toEqual(["llama-local"]);
+    expect(calls).toEqual(["models:http://127.0.0.1:18080"]);
+    const ollama = await (await post("/api/providers/ollama/detect",
+      { endpoint: "http://127.0.0.1:11434" })).json() as { models: string[] };
+    expect(ollama.models).toEqual(["ollama-model"]);
+    const openrouter = await (await post("/api/providers/openrouter/detect",
+      { endpoint: "https://openrouter.ai/api/v1" })).json() as { models: string[] };
+    expect(openrouter.models).toEqual(["remote-model"]);
+    const health = await (await post("/api/providers/llamacpp/health",
+      { endpoint: "http://127.0.0.1:18080/v1" })).json() as { health: { status: string } };
+    expect(health.health.status).toBe("ok");
+    const decision = await (await post("/api/decision/test",
+      { provider: "laya", endpoint: "http://127.0.0.1:8080" })).json() as
+      { evaluation: { audit: { purpose: string } } };
+    expect(decision.evaluation.audit.purpose).toBe("tool_risk");
+    const saved = await post("/api/providers/openrouter/key", { value: "sk-segredo" });
+    const keys = await saved.json() as { presets: Record<string, boolean> };
+    expect(keys.presets.openrouter).toBe(true);
+    expect(JSON.stringify(keys)).not.toContain("sk-segredo");
+    const removed = await fetch(`${base}/api/providers/openrouter/key`, {
+      method: "DELETE", headers: { Cookie: cookie, "X-Vectora-CSRF": csrf } });
+    expect(((await removed.json()) as { presets: Record<string, boolean> })
+      .presets.openrouter).toBe(false);
+  });
+});

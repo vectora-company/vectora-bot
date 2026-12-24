@@ -1,9 +1,14 @@
-import { vectoraButton, vectoraField, vectoraHeader, vectoraMetric, vectoraNavGroup, vectoraSearch, vectoraSection, vectoraStack, vectoraStatusTemplate } from "./vectora-render.js";
+import {
+  vectoraButton, vectoraField, vectoraHeader, vectoraMetric, vectoraNavGroup,
+  vectoraSearch, vectoraSection, vectoraSegmented, vectoraStack, vectoraStatusTemplate,
+  vectoraSwitch,
+} from "./vectora-render.js";
 import { PANEL_PROVIDER_ICONS } from "./panel-provider-icons.js";
 import { PANEL_VIEWS } from "./panel-views.js";
-import { panelIcon } from "./panel-icons.js";
+import { PANEL_ICONS, panelIcon } from "./panel-icons.js";
 import { PANEL_STYLES } from "./panel-styles.js";
 import { PANEL_CLIENT } from "./panel-client.js";
+import { DECISION_SURFACE_PURPOSE, DECISION_SURFACES, PROVIDER_PRESET_ENDPOINTS, PROVIDER_PRESET_IDS } from "./bot-config.js";
 import { m } from "./paraglide/messages.js";
 import { baseLocale, locales, type Locale } from "./paraglide/runtime.js";
 
@@ -12,41 +17,74 @@ export function panelLocale(value: string | null | undefined): Locale {
   return locales.find((locale) => locale === value?.toLowerCase().split("-")[0]) ?? baseLocale;
 }
 
+const PROVIDER_TITLES = {
+  llamacpp: ["provider_llamacpp_title", "provider_llamacpp_desc"],
+  ollama: ["provider_ollama_title", "provider_ollama_desc"],
+  dmr: ["provider_dmr_title", "provider_dmr_desc"],
+  huggingface: ["provider_hf_title", "provider_hf_desc"],
+  openrouter: ["provider_openrouter_title", "provider_openrouter_desc"],
+  ninerouter: ["provider_ninerouter_title", "provider_ninerouter_desc"],
+} as const;
+
 export function renderPanel(locale: Locale): string {
   const t = (key: keyof typeof m) => m[key]({}, { locale });
   const labels = Object.fromEntries(Object.keys(m).map((key) => [key, t(key as keyof typeof m)]));
   const section = (title: keyof typeof m, content: string, description?: keyof typeof m) =>
     vectoraSection(t(title), content, description ? t(description) : undefined);
-  const field = (label: keyof typeof m, control: string) => vectoraField(t(label), control);
+  const field = (label: keyof typeof m, control: string) =>
+    vectoraField(t(label), control, { show: t("show_password"), hide: t("hide_password") });
   // Página IA e Decision Models unificada como Bruno definiu: providers/
-  // routers do Vectora primeiro, IA Models e Decision Models depois.
-  // Providers sem backend no Bot mostram o estado honesto de indisponível.
-  const providerSection = (title: keyof typeof m, description: keyof typeof m, endpoint: string) =>
-    section(title,
-      `<div class="flex flex-wrap items-center justify-between gap-3"><span class="settings-status" data-tone="warning">${t("provider_unavailable")}</span>` +
-      `<span class="font-mono text-xs text-muted-foreground">${endpoint}</span></div>` +
+  // routers do Vectora primeiro, IA Models e Decision Models depois. Cada
+  // seção é a do provider-routing-tab do desktop (status, endpoint, chave
+  // com olho, detectar, registrados) ligada ao backend do Bot/Engine.
+  const providerSection = (id: typeof PROVIDER_PRESET_IDS[number]) => {
+    const [title, description] = PROVIDER_TITLES[id];
+    return section(title,
+      `<div class="flex flex-wrap items-center justify-between gap-3">` +
+      `<span class="settings-status" data-tone="neutral" data-provider-status="${id}">${t("provider_status")}</span>` +
+      `<span class="text-xs text-muted-foreground" data-provider-key-status="${id}"></span></div>` +
+      field("provider_endpoint",
+        `<input id="preset-${id}-endpoint" type="url" placeholder="${PROVIDER_PRESET_ENDPOINTS[id]}">`) +
+      field("provider_key",
+        `<input id="preset-${id}-key" type="password" autocomplete="off" placeholder="${t("api_key")}">`) +
+      `<div class="flex flex-wrap items-center gap-2">` +
+      `<button type="button" class="button" data-variant="outline" data-provider-key-save="${id}">${t("save_key")}</button>` +
+      `<button type="button" class="button" data-variant="ghost" data-provider-key-remove="${id}">${t("remove_key")}</button>` +
+      `<button type="button" class="button" data-variant="outline" data-provider-health="${id}">${t("test_connection")}</button></div>` +
       `<p class="text-xs text-muted-foreground">${t("provider_unavailable_help")}</p>` +
-      `<div class="flex flex-wrap items-center gap-2"><input type="search" disabled placeholder="${t("filter_detected_models")}" aria-label="${t("filter_detected_models")}" class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm">` +
-      `<button type="button" disabled class="button" data-variant="outline">${t("detect_models")}</button></div>` +
-      `<p class="text-2xs font-medium uppercase tracking-wide text-muted-foreground">${t("registered_models")}</p>` +
-      `<p class="text-xs text-muted-foreground">${t("registered_models_empty")}</p>`, description);
-  const decisionSurfaces = (["surface_hitl","surface_subagents","surface_plan_mode","surface_kanban","surface_browser","surface_mcp","surface_terminal","surface_network","surface_background","surface_connectors"] as const)
-    .map(key => `<label class="flex items-center gap-2 text-xs text-foreground"><input type="checkbox" disabled> ${t(key)}</label>`).join("");
+      `<div class="flex flex-wrap items-center gap-2">` +
+      `<input type="search" id="preset-${id}-filter" placeholder="${t("filter_detected_models")}" aria-label="${t("filter_detected_models")}" class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm">` +
+      `<button type="button" class="button" data-variant="outline" data-provider-detect="${id}">${t("detect_models")}</button></div>` +
+      `<div id="preset-${id}-detected" class="space-y-1.5"></div>` +
+      `<div class="flex flex-wrap items-center gap-2">` +
+      `<input type="text" id="preset-${id}-manual" placeholder="${t("manual_model")}" aria-label="${t("manual_model")}" class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm font-mono">` +
+      `<button type="button" class="button" data-variant="outline" data-provider-register-manual="${id}">${t("add")}</button></div>` +
+      `<div class="space-y-2 pt-2 border-t">` +
+      `<p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">${t("registered_models")}</p>` +
+      `<div id="preset-${id}-registered" class="space-y-1.5"></div></div>`, description);
+  };
+  const decisionSurfaces = DECISION_SURFACES.map((surface) => {
+    const key = `surface_${surface}` as keyof typeof m;
+    return `<label class="flex items-center gap-2 text-xs text-foreground">` +
+      `<input type="checkbox" data-decision-surface="${surface}"> ${t(key)}` +
+      `<span class="font-mono text-2xs text-muted-foreground">${DECISION_SURFACE_PURPOSE[surface]}</span></label>`;
+  }).join("");
   const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
   function renderSidebar() {
     const groups = [...new Set(PANEL_VIEWS.map(view => view.group))];
     return '<nav class="flex-1 min-h-0 overflow-y-auto py-2">' + groups.map(group =>
       vectoraNavGroup(group === "integrations" ? "" : t(group),
-        PANEL_VIEWS.filter(view => view.group === group).map((view, index) => ({
-          id: view.id, title: t(view.title), icon: panelIcon(view.icon),
-          sub: group === "integrations" && index > 0,
-          emphasis: group === "integrations" && index === 0,
+        PANEL_VIEWS.filter(view => view.group === group).map((view) => ({
+          id: view.id, title: t(view.title),
         })))).join("") + "</nav>";
   }
   const clientViews = JSON.stringify(PANEL_VIEWS).replace(/</g, String.fromCharCode(92) + "u003c");
   const mobileNav = PANEL_VIEWS.filter(view => view.primary).map(view =>
-    '<button data-page="' + view.id + '">' + panelIcon(view.icon) + '<span>' + t(view.title) + '</span></button>'
-  ).join("") + '<button data-page="morePage">' + panelIcon("Ellipsis") + '<span>' + t("more") + '</span></button>';
+    '<button data-page="' + view.id + '"><span>' + t(view.title) + '</span></button>'
+  ).join("") + '<button data-page="morePage"><span>' + t("more") + '</span></button>';
+  const createAccount =
+    `<p class="text-xs text-muted-foreground">${t("create_account_help")}</p>` +
+    `<a class="button" data-variant="outline" href="https://vectora.company/auth/signup" target="_blank" rel="noopener noreferrer">${t("create_account")} ${panelIcon("ExternalLink")}</a>`;
   return `<!doctype html>
 <html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -104,14 +142,9 @@ ${section("turns", `<div id="turnStatus" class="text-xs text-muted-foreground">$
 </section>
 <form id="settings">
 ${vectoraStack("persona", section("persona", field("name", '<input id="personaName">') +
-  field("instructions", '<textarea id="personaInstructions" rows="7"></textarea>')))}
+  field("instructions", '<textarea id="personaInstructions" rows="7"></textarea>'), "persona_help"))}
 ${vectoraStack("provider",
-  providerSection("provider_llamacpp_title", "provider_llamacpp_desc", "http://127.0.0.1:18080/v1") +
-  providerSection("provider_ollama_title", "provider_ollama_desc", "http://127.0.0.1:11434") +
-  providerSection("provider_dmr_title", "provider_dmr_desc", "http://127.0.0.1:12434") +
-  providerSection("provider_hf_title", "provider_hf_desc", "huggingface.co") +
-  providerSection("provider_openrouter_title", "provider_openrouter_desc", "https://openrouter.ai/api/v1") +
-  providerSection("provider_ninerouter_title", "provider_ninerouter_desc", "http://localhost:20128/v1") +
+  PROVIDER_PRESET_IDS.map(providerSection).join("") +
   section("ai_models_title", `<p class="text-xs text-muted-foreground">${t("ai_models_desc")}</p>`) +
   section("chat_primary_title",
   field("provider_url", '<input id="providerBaseUrl" type="url" placeholder="https://api.openai.com/v1">') +
@@ -121,10 +154,23 @@ ${vectoraStack("provider",
   ${vectoraButton(t("add_profile"), "addProfile", "outline")}</div><div id="profileList" class="space-y-6"></div>`) +
   section("fallback", field("fallback_lines", '<textarea id="providerFallback" rows="3"></textarea>')) +
   section("decision_models_title",
-  `<div class="flex flex-wrap items-center justify-between gap-3"><span class="settings-status" data-tone="warning">${t("provider_unavailable")}</span></div>` +
-  `<p class="text-xs text-muted-foreground">${t("decision_models_unavailable")}</p>` +
+  vectoraSwitch("decisionEnabled", t("decision_enabled")) +
+  `<p class="text-xs text-muted-foreground">${t("decision_help")}</p>` +
+  field("decision_provider", `<select id="decisionProvider"><option value="laya">Laya</option><option value="llama_server">llama.cpp (llama-server)</option></select>`) +
+  field("decision_endpoint", '<input id="decisionEndpoint" type="url" placeholder="http://127.0.0.1:8080">') +
+  field("decision_model", '<input id="decisionModel">') +
+  field("provider_key", `<input id="decisionKey" type="password" autocomplete="off" placeholder="${t("api_key")}">`) +
+  `<div class="flex flex-wrap items-center gap-2">` +
+  `<button type="button" class="button" data-variant="outline" id="decisionKeySave">${t("save_key")}</button>` +
+  `<button type="button" class="button" data-variant="ghost" id="decisionKeyRemove">${t("remove_key")}</button>` +
+  `<span class="text-xs text-muted-foreground" id="decisionKeyStatus"></span></div>` +
+  field("decision_mode", `<select id="decisionMode"><option value="shadow">${t("decision_mode_shadow")}</option><option value="advisory">${t("decision_mode_advisory")}</option><option value="enforced">${t("decision_mode_enforced")}</option></select>`) +
   `<p class="text-xs font-medium text-foreground">${t("decision_surfaces")}</p>` +
-  `<div class="grid gap-2 sm:grid-cols-2">${decisionSurfaces}</div>`, "decision_models_desc") +
+  `<div class="grid gap-2 sm:grid-cols-2">${decisionSurfaces}</div>` +
+  `<div class="flex flex-wrap items-center gap-2">` +
+  `<button type="button" class="button" data-variant="outline" id="decisionTest">${t("decision_test")}</button></div>` +
+  `<div id="decisionTestResult" class="text-xs text-muted-foreground" aria-live="polite"></div>`,
+  "decision_models_desc") +
   (["embeddings", "transcription"] as const).map(kind =>
     section(kind === "embeddings" ? "embeddings_title" : "transcription_title",
       field("provider_url", `<input id="${kind}Url" type="url">`) +
@@ -133,14 +179,24 @@ ${vectoraStack("provider",
       "media_help")).join(""))}
 ${vectoraStack("repositoriesPage", section("repositories",
   field("repo_mode", `<select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select>`) +
-  field("repo_lines", '<textarea id="repositories" rows="6"></textarea>')) +
+  field("repo_lines", '<textarea id="repositories" rows="6"></textarea>'), "repositories_help") +
   section("repo_overrides", '<div id="repoOverrides"></div>', "repo_overrides_desc"))}
-${vectoraStack("generalPage", section("appearance", field("theme", `<select id="themeSelect"><option value="system">${t("system")}</option><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select>`)) +
+${vectoraStack("generalPage",
+  section("appearance",
+    `<p class="text-xs text-muted-foreground">${t("theme_segmented_help")}</p>` +
+    vectoraSegmented("themeSegmented", [
+      { value: "system", label: t("system") },
+      { value: "dark", label: t("dark") },
+      { value: "light", label: t("light") },
+    ], "system", t("theme"))) +
   section("language", field("language", '<select id="locale"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select>')) +
-  section("storage", '<div id="storageStats" class="text-xs text-muted-foreground"></div>'))}
-${vectoraStack("userPage", section("users", `<p class="text-xs text-muted-foreground">${t("operator_readonly")}</p>`))}
+  section("storage", '<div id="storageStats" class="text-xs text-muted-foreground"></div>', "storage_help"))}
+${vectoraStack("userPage", section("users",
+  field("operator_name_label", '<input id="operatorName">') +
+  field("approval_users_label", '<textarea id="approvalUsers" rows="4"></textarea>') +
+  `<p class="text-xs text-muted-foreground">${t("operator_readonly")}</p>`, "users_help"))}
 ${vectoraStack("policy", section("global_rules", field("language", '<input id="language">') +
-  field("global_rules", '<textarea id="rules" rows="6"></textarea>')) +
+  field("global_rules", '<textarea id="rules" rows="6"></textarea>'), "tools_help") +
   section("policy", field("daily_tokens", '<input id="tokensPerDay" type="number" min="1">') +
   field("user_tokens", '<input id="tokensPerDayPerUser" type="number" min="1">')))}
 
@@ -148,17 +204,27 @@ ${vectoraStack("policy", section("global_rules", field("language", '<input id="l
 ${vectoraStack("accountPage", section("account", `
 <p class="text-xs text-muted-foreground" id="accountStatus">${t("loading")}</p>
 <div id="accountLogin" class="space-y-3">
-${field("email", '<input id="accountEmail" type="email">')}
-${field("password", '<input id="accountPassword" type="password">')}
+${field("email", '<input id="accountEmail" type="email" autocomplete="username">')}
+${field("password", '<input id="accountPassword" type="password" autocomplete="current-password">')}
 <div class="flex flex-wrap gap-2">${vectoraButton(t("account_login"), "accountConnect")}</div>
 ${field("account_token", '<input id="accountToken" type="password" autocomplete="off">')}
-<div class="flex flex-wrap gap-2">${vectoraButton(t("account_token_login"), "accountTokenConnect", "outline")}</div></div>
+<div class="flex flex-wrap gap-2">${vectoraButton(t("account_token_login"), "accountTokenConnect", "outline")}</div>
+${createAccount}</div>
 ${vectoraButton(t("account_disconnect"), "accountDisconnect", "outline", true)}`))}
 
 <section data-view="integrationsPage" hidden>
-${section("channels", `<p class="text-xs text-muted-foreground">${t("channel_restart")}</p><div id="channels"></div>`)}
-<input id="integrationSearch" placeholder="${t("integration_search")}" aria-label="${t("integration_search")}" style="margin-bottom:12px">
-<div id="integrationList"></div></section>
+<div class="space-y-4">
+<div class="flex items-start justify-between gap-3">
+<div class="space-y-0.5">
+<p class="text-sm font-medium" id="integrationsSummary">${t("integrations")}</p>
+<p class="text-xs text-muted-foreground">${t("integrations_summary_help")}</p>
+</div>
+</div>
+<p class="text-xs text-muted-foreground">${t("channel_restart")}</p>
+<input id="integrationSearch" type="search" placeholder="${t("integration_search")}" aria-label="${t("integration_search")}" class="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs">
+<div id="channels" class="space-y-2"></div>
+<div id="integrationList" class="space-y-4"></div>
+</div></section>
 <p id="message" role="status" aria-live="polite"></p>
 </main></div></div>
 <nav class="bottom-nav" aria-label="${t("navigation")}">
@@ -173,6 +239,7 @@ ${vectoraButton(t("discard"), "discard", "outline")}${vectoraButton(t("save"), "
 ${field("email", '<input id="wizardEmail" type="email" autocomplete="username">')}
 ${field("password", '<input id="wizardPassword" type="password" autocomplete="current-password">')}
 ${vectoraButton(t("account_login"), "wizardConnect")}
+${createAccount}
 <p class="wizard-or">${t("wizard_or")}</p>
 ${field("account_token", '<input id="wizardToken" type="password" autocomplete="off">')}
 ${vectoraButton(t("account_token_login"), "wizardTokenConnect", "outline")}
@@ -184,6 +251,7 @@ ${vectoraButton(t("account_token_login"), "wizardTokenConnect", "outline")}
 <script>
 let labels=${encodedLabels};
 let providerIcons=${JSON.stringify(PANEL_PROVIDER_ICONS)};
+let panelIcons=${JSON.stringify(PANEL_ICONS)};
 let viewDefinitions=${clientViews};
 ${PANEL_CLIENT}
 </script></body></html>`;
