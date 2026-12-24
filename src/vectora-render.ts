@@ -6,7 +6,7 @@ import { Textarea } from "./vectora-ui/textarea.js";
 import { Button } from "./vectora-ui/button.js";
 import { Card } from "./vectora-ui/card.js";
 import { SegmentedControl } from "./vectora-ui/segmented-control.js";
-import { panelIcon } from "./panel-icons.js";
+import { panelIcon, type PanelIconName } from "./panel-icons.js";
 
 const html = renderToStaticMarkup;
 const raw = (content: string) => createElement("div", {
@@ -119,16 +119,18 @@ export function vectoraMetric(label: string, id: string): string {
   }));
 }
 
-export function vectoraNavGroup(title: string, items: { id: string; title: string }[]): string {
-  // Rail do settings-overlay.tsx do desktop: grupo com título uppercase e
-  // itens só com texto, todos px-3 py-1.5, sem ícone nem indentação.
+export function vectoraNavGroup(title: string, items: { id: string; title: string; icon: PanelIconName }[]): string {
+  // Rail de settings do desktop: rótulo e ícone Lucide com o mesmo peso visual.
   return html(createElement("div", { className: "mb-3", "data-nav-group": true },
     ...(title ? [createElement("p", { className: "px-3 pb-1 text-2xs uppercase tracking-wide text-muted-foreground font-medium", children: title })] : []),
     ...items.map(item => createElement("button", {
       key: item.id, type: "button", "data-page": item.id,
-      ...(item.id === "overview" ? { "aria-current": "page" } : {}),
-      className: "w-full text-left px-3 py-1.5 text-xs transition-colors text-muted-foreground hover:text-foreground hover:bg-muted/40 aria-[current=page]:bg-muted aria-[current=page]:text-foreground aria-[current=page]:font-medium",
-      children: item.title,
+      ...(item.id === "triage" ? { "aria-current": "page" } : {}),
+      className: "w-full flex items-center gap-2.5 text-left px-3 py-1.5 text-xs transition-colors text-muted-foreground hover:text-foreground hover:bg-muted/40 aria-[current=page]:bg-muted aria-[current=page]:text-foreground aria-[current=page]:font-medium",
+      children: [
+        createElement("span", { key: "icon", className: "nav-icon size-4 shrink-0", dangerouslySetInnerHTML: { __html: panelIcon(item.icon) } }),
+        createElement("span", { key: "title", className: "truncate", children: item.title }),
+      ],
     })),
   ));
 }

@@ -16,3 +16,18 @@ repos:
         entry: bun run test
         language: system
         pass_filenames: false
+
+  - repo: local
+    hooks:
+      - id: svgo
+        name: Otimizar arquivos SVG com SVGO
+        entry: svgo --config svgo.config.mjs --multipass --pretty --indent=2 --final-newline --eol=lf
+        language: node
+        additional_dependencies: [svgo@4.1.0]
+        files: \.svg$
+      - id: generate-brand-assets
+        name: Gerar PNGs, ícone e banners da marca
+        entry: bun scripts/generate-brand-assets.mjs
+        language: system
+        pass_filenames: false
+        files: ^assets/(logo|symbol|bot-mark-muted|banner|social-preview)\.svg$

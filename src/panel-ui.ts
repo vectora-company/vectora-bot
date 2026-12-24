@@ -1,6 +1,6 @@
 import {
-  vectoraButton, vectoraField, vectoraHeader, vectoraMetric, vectoraNavGroup,
-  vectoraSearch, vectoraSection, vectoraSegmented, vectoraStack, vectoraStatusTemplate,
+  vectoraButton, vectoraField, vectoraHeader, vectoraNavGroup,
+  vectoraSearch, vectoraSection, vectoraSegmented, vectoraStack,
   vectoraSwitch,
 } from "./vectora-render.js";
 import { PANEL_PROVIDER_ICONS } from "./panel-provider-icons.js";
@@ -37,10 +37,8 @@ export function renderPanel(locale: Locale): string {
     vectoraSection(t(title), content, description ? t(description) : undefined);
   const field = (label: keyof typeof m, control: string) =>
     vectoraField(t(label), control, { show: t("show_password"), hide: t("hide_password") });
-  // Página IA e Decision Models unificada como Bruno definiu: providers/
-  // routers do Vectora primeiro, IA Models e Decision Models depois. Cada
-  // seção é a do provider-routing-tab do desktop (status, endpoint, chave
-  // com olho, detectar, registrados) ligada ao backend do Bot/Engine.
+  // As páginas de providers, modelos e decision models seguem separadas,
+  // como destinos distintos no painel do Vectora.
   const providerSection = (id: typeof PROVIDER_PRESET_IDS[number]) => {
     const [title, description] = PROVIDER_TITLES[id];
     return section(title,
@@ -75,11 +73,12 @@ export function renderPanel(locale: Locale): string {
   }).join("");
   const encodedLabels = JSON.stringify(labels).replace(/</g, String.fromCharCode(92) + "u003c");
   function renderSidebar() {
-    const groups = [...new Set(PANEL_VIEWS.map(view => view.group))];
+    const sidebarViews = PANEL_VIEWS.filter(view => view.surface === "sidebar");
+    const groups = [...new Set(sidebarViews.map(view => view.group))];
     return '<nav class="flex-1 min-h-0 overflow-y-auto py-2">' + groups.map(group =>
       vectoraNavGroup(group === "integrations" ? "" : t(group),
-        PANEL_VIEWS.filter(view => view.group === group).map((view) => ({
-          id: view.id, title: t(view.title),
+        sidebarViews.filter(view => view.group === group).map((view) => ({
+          id: view.id, title: t(view.title), icon: view.icon,
         })))).join("") + "</nav>";
   }
   const clientViews = JSON.stringify(PANEL_VIEWS).replace(/</g, String.fromCharCode(92) + "u003c");
@@ -116,7 +115,7 @@ ${vectoraSearch(t("search_category"))}<kbd>Ctrl K</kbd></div>
 ${renderSidebar()}
 <div class="sidefoot">
 <div class="instance-menu" id="instanceMenu" hidden>
-<div class="menu-heading"><div class="avatar" data-account-avatar></div><div class="account-identity"><span data-account-name>${t("loading")}</span><small data-account-email></small><small data-account-plan></small></div></div>
+<div class="menu-heading"><div class="avatar" data-account-avatar></div><div class="account-identity"><span data-account-name>${t("loading")}</span><small data-account-plan></small></div></div>
 <hr class="menu-divider">
 <div class="theme-row">${t("theme")}<div class="theme-options" role="group" aria-label="${t("theme")}">
 <button type="button" data-theme-choice="light" title="${t("light")}">${panelIcon("Sun")}</button>
@@ -133,40 +132,57 @@ ${renderSidebar()}
 <div class="menu-version">Vectora Bot · <span id="version">${t("instance")}</span></div>
 </div>
 <button class="instance-toggle" id="instanceToggle" aria-expanded="false" aria-controls="instanceMenu" aria-label="${t("account_menu")}">
-<div class="avatar" data-account-avatar></div><div class="account-identity"><span data-account-name>${t("loading")}</span><small data-account-email></small></div><span class="chevron">${panelIcon("ChevronsUpDown")}</span>
+<div class="avatar" data-account-avatar></div><div class="account-identity"><span data-account-name>${t("loading")}</span><small data-account-plan></small></div><span class="chevron">${panelIcon("ChevronsUpDown")}</span>
 </button></div>
 </aside>
 <div class="workspace">
 <div class="mobile-top"><span class="mobile-brand">Vectora Bot</span><button id="mobileSearch" type="button">${panelIcon("Search")} <span class="sr-only">${t("search")}</span></button><button data-page="accountPage" type="button" aria-label="${t("account")}"><span class="avatar" data-account-avatar></span></button></div>
 <main>
-<template id="healthRowTemplates">${vectoraStatusTemplate()}</template>
+<nav class="workspace-tabs" id="workspaceTabs" aria-label="${t("monitoring")}">
+${PANEL_VIEWS.filter(view => view.surface === "workspace-tab" || view.id === "triage").map(view =>
+  `<button type="button" class="workspace-tab" data-page="${view.id}">${panelIcon(view.icon)}<span>${t(view.title)}</span></button>`).join("")}
+</nav>
 <section id="morePage" hidden></section>
-${vectoraHeader(t("overview"), t("overview_desc"))}
-<section data-view="overview">
-<div class="metrics">
-${vectoraMetric(t("sessions"), "sessions")}
-${vectoraMetric(t("queued"), "queued")}
-${vectoraMetric(t("deliveries"), "undelivered")}
-${vectoraMetric(t("tokens"), "usage")}
+${vectoraHeader(t("triage"), t("triage_desc"))}
+<section data-view="triage">
+<div class="triage-toolbar flex flex-wrap items-center gap-2 mb-3">
+<input id="triageSearch" type="search" placeholder="${t("triage_search")}" aria-label="${t("triage_search")}" class="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 text-xs">
+<select id="triageRepository" aria-label="${t("triage_all_repositories")}" class="h-8 w-auto min-w-36"><option value="">${t("triage_all_repositories")}</option></select>
+<button type="button" id="triageRefresh" class="button" data-variant="outline">${panelIcon("RefreshCw")} ${t("triage_refresh")}</button>
 </div>
-${section("health", '<div id="healthStatus" aria-live="polite" class="space-y-2"></div>')}
-${section("channel_activity", `<div id="channelStatus" class="text-xs text-muted-foreground">${t("loading")}</div>`)}
-${section("turns", `<div id="turnStatus" class="text-xs text-muted-foreground">${t("loading")}</div>`)}
+<div class="triage-layout">
+<section class="card triage-views"><h2>${t("triage_views")}</h2>
+<button type="button" class="triage-filter" data-triage-view="action">${panelIcon("Inbox")}<span>${t("triage_needs_action")}</span><span class="count" id="triageActionCount">0</span></button>
+<button type="button" class="triage-filter" data-triage-view="all">${panelIcon("Layers3")}<span>${t("triage_all")}</span><span class="count" id="triageAllCount">0</span></button>
+<p class="text-xs text-muted-foreground mt-3" id="triageStatus" role="status" aria-live="polite">${t("loading")}</p></section>
+<section class="card triage-results" aria-label="${t("triage")}"><div id="triageList" class="triage-list"></div></section>
+<section class="card triage-detail" id="triageDetail" aria-live="polite"><p class="text-sm text-muted-foreground">${t("triage_select_pr")}</p></section>
+</div>
+</section>
+<section data-view="prAutomations" hidden>
+<div id="prAutomationSummary" class="space-y-3" aria-live="polite"></div>
 </section>
 <form id="settings">
 ${vectoraStack("persona", section("persona", field("name", '<input id="personaName">') +
   field("instructions", '<textarea id="personaInstructions" rows="7"></textarea>'), "persona_help"))}
-${vectoraStack("provider",
+${vectoraStack("providersPage",
   PROVIDER_PRESET_IDS.map(providerSection).join("") +
   section("ai_models_title", `<p class="text-xs text-muted-foreground">${t("ai_models_desc")}</p>`) +
-  section("chat_primary_title",
-  field("provider_url", '<input id="providerBaseUrl" type="url" placeholder="https://api.openai.com/v1">') +
-  field("model", '<input id="providerModel">') + `<p class="text-xs text-muted-foreground">${t("credentials")}</p>`, "chat_primary_help") +
   section("provider_profiles_title",
   `<div class="flex flex-wrap items-start justify-between gap-3"><p class="text-xs text-muted-foreground">${t("profile_help")}</p>
   ${vectoraButton(t("add_profile"), "addProfile", "outline")}</div><div id="profileList" class="space-y-6"></div>`) +
-  section("fallback", field("fallback_lines", '<textarea id="providerFallback" rows="3"></textarea>')) +
-  section("decision_models_title",
+  section("fallback", field("fallback_lines", '<textarea id="providerFallback" rows="3"></textarea>')))}
+${vectoraStack("modelsPage",
+  section("chat_primary_title",
+    field("provider_url", '<input id="providerBaseUrl" type="url" placeholder="https://api.openai.com/v1">') +
+    field("model", '<input id="providerModel">') + `<p class="text-xs text-muted-foreground">${t("credentials")}</p>`, "chat_primary_help") +
+  (['embeddings', 'transcription'] as const).map(kind =>
+    section(kind === "embeddings" ? "embeddings_title" : "transcription_title",
+      field("provider_url", `<input id="${kind}Url" type="url">`) +
+      field("model", `<input id="${kind}Model">`) +
+      field("protocol", `<input id="${kind}Protocol">`),
+      "media_help")).join(""))}
+${vectoraStack("decisionModelsPage", section("decision_models_title",
   vectoraSwitch("decisionEnabled", t("decision_enabled")) +
   `<p class="text-xs text-muted-foreground">${t("decision_help")}</p>` +
   field("decision_provider", `<select id="decisionProvider"><option value="laya">Laya</option><option value="llama_server">llama.cpp (llama-server)</option></select>`) +
@@ -183,13 +199,7 @@ ${vectoraStack("provider",
   `<div class="flex flex-wrap items-center gap-2">` +
   `<button type="button" class="button" data-variant="outline" id="decisionTest">${t("decision_test")}</button></div>` +
   `<div id="decisionTestResult" class="text-xs text-muted-foreground" aria-live="polite"></div>`,
-  "decision_models_desc") +
-  (["embeddings", "transcription"] as const).map(kind =>
-    section(kind === "embeddings" ? "embeddings_title" : "transcription_title",
-      field("provider_url", `<input id="${kind}Url" type="url">`) +
-      field("model", `<input id="${kind}Model">`) +
-      field("protocol", `<input id="${kind}Protocol">`),
-      "media_help")).join(""))}
+  "decision_models_desc"))}
 ${vectoraStack("repositoriesPage", section("repositories",
   field("repo_mode", `<select id="repositoriesMode"><option value="all">${t("all_repos")}</option><option value="selected">${t("selected_repos")}</option></select>`) +
   field("repo_lines", '<textarea id="repositories" rows="6"></textarea>'), "repositories_help") +
@@ -233,11 +243,10 @@ ${vectoraButton(t("account_disconnect"), "accountDisconnect", "outline", true)}`
 <p class="text-xs text-muted-foreground">${t("integrations_summary_help")}</p>
 </div>
 </div>
-<p class="text-xs text-muted-foreground">${t("channel_restart")}</p>
 <input id="integrationSearch" type="search" placeholder="${t("integration_search")}" aria-label="${t("integration_search")}" class="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs">
-<div id="channels" class="space-y-2"></div>
 <div id="integrationList" class="space-y-4"></div>
 </div></section>
+${vectoraStack("channelsPage", section("channels", '<div id="channels" class="space-y-2"></div>', "channel_restart"))}
 <p id="message" role="status" aria-live="polite"></p>
 </main></div></div>
 <nav class="bottom-nav" aria-label="${t("navigation")}">
