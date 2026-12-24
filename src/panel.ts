@@ -8,6 +8,10 @@ import { loadBotConfig, migrateBotConfig, saveBotConfig } from "./bot-config.js"
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
 import { panelLocale, renderPanel } from "./panel-ui.js";
+import {
+  CredentialVault, INTEGRATIONS, ServicesClient, ServicesError,
+  integrationById, oauthTokenVariable,
+} from "./integrations.js";
 
 export interface PanelOptions {
   store: SessionStore;
@@ -16,6 +20,7 @@ export interface PanelOptions {
   servicesUrl?: string;
   /** Endereço privado explicitamente autorizado para sessão do painel. */
   trustedPrivateHost?: string;
+  credentialsPath?: string;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -29,6 +34,8 @@ const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 export class ControlPanel {
   readonly server: Server;
   private readonly sessions = new Map<string, Session>();
+  private readonly oauthJobs = new Map<string, { provider: string; status: string; expires: number }>();
+  private providersCache: { at: number; providers: Set<string> } | undefined;
   private readonly now: () => number;
   constructor(private readonly options: PanelOptions) {
     if (options.token.length < 16) throw new Error("Token do painel precisa de ao menos 16 caracteres");
@@ -162,6 +169,64 @@ export class ControlPanel {
     return true;
   }
 
+
+  private vault(): CredentialVault {
+    return new CredentialVault(this.options.credentialsPath ??
+      join(dirname(resolve(this.options.configPath)), "vectora-bot-credentials.json"));
+  }
+  private services(): ServicesClient {
+    return new ServicesClient(
+      this.options.servicesUrl ?? "https://services.vectora.company", this.options.fetch);
+  }
+  private accountStatus(): unknown {
+    const account = this.vault().load().account;
+    if (account) return { connected: true, email: account.email,
+      tier: account.tier ?? null, status: account.status ?? null, source: "panel" };
+    if (process.env.VECTORA_TOKEN?.trim())
+      return { connected: true, email: null, tier: null, status: null, source: "environment" };
+    return { connected: false, email: null, tier: null, status: null, source: null };
+  }
+  private async integrationsStatus(): Promise<unknown> {
+    const vault = this.vault().load();
+    if (!this.providersCache || this.now() - this.providersCache.at > 60_000)
+      this.providersCache = { at: this.now(), providers: await this.services().brokerProviders() };
+    const providers = this.providersCache.providers;
+    return { integrations: INTEGRATIONS.map((def) => {
+      const oauthVar = oauthTokenVariable(def);
+      const oauth = vault.credentials[oauthVar];
+      const manual = vault.credentials[def.envVar];
+      const envConnected = Boolean(process.env[def.envVar]?.trim() || process.env[oauthVar]?.trim());
+      return { id: def.id, name: def.name, kind: def.kind, description: def.description,
+        docsUrl: def.docsUrl, parent: def.parent ?? null,
+        connected: Boolean(oauth || manual || envConnected),
+        oauthConnected: oauth?.source === "oauth",
+        oauthConfigured: providers.has(def.parent ?? def.id) };
+    }) };
+  }
+  private pollOAuth(provider: string, state: string, verifier: string): void {
+    const job = { provider, status: "pending", expires: this.now() + 300_000 };
+    this.oauthJobs.set(state, job);
+    void (async () => {
+      while (this.now() < job.expires) {
+        try {
+          const result = await this.services().brokerResult(provider, state, verifier);
+          if (result) {
+            const def = integrationById.get(provider)!;
+            this.vault().update((vault) => {
+              vault.credentials[oauthTokenVariable(def)] = {
+                value: result.token, source: "oauth",
+                ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+                ...(result.expiresIn ? { expiresAt: this.now() + result.expiresIn * 1000 } : {}),
+              };
+            });
+            job.status = "connected"; return;
+          }
+        } catch { job.status = "error"; return; }
+        await new Promise((resolveWait) => setTimeout(resolveWait, 2000));
+      }
+      job.status = "expired";
+    })();
+  }
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", "http://panel.local");
     if (request.method === "GET" && url.pathname.startsWith("/assets/")) {
@@ -234,6 +299,82 @@ export class ControlPanel {
       return this.json(response, 200, { ...saved,
         notice: "Configuração salva. Serve e canais recarregam em até 1 minuto; " +
           "habilitar/desabilitar canal exige reiniciar o comando do canal." });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/account")
+      return this.json(response, 200, this.accountStatus());
+    if (request.method === "POST" && url.pathname === "/api/account/login") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      const body = await this.body(request) as { email?: unknown; password?: unknown };
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!/^[^@\s]+@[^@\s]+$/.test(email) || !password)
+        return this.json(response, 422, { error: "credenciais incompletas" });
+      try {
+        const login = await this.services().accountLogin(email, password);
+        this.vault().update((vault) => { vault.account = { email, token: login.token,
+          ...(login.tier ? { tier: login.tier } : {}),
+          ...(login.status ? { status: login.status } : {}) }; });
+        return this.json(response, 200, this.accountStatus());
+      } catch (error) {
+        if (error instanceof ServicesError)
+          return this.json(response, error.status, { error: error.message });
+        throw error;
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/api/account/logout") {
+      if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+      this.vault().update((vault) => { delete vault.account; });
+      return this.json(response, 200, this.accountStatus());
+    }
+    if (request.method === "GET" && url.pathname === "/api/integrations")
+      return this.json(response, 200, await this.integrationsStatus());
+    const integrationMatch = /^\/api\/integrations\/([a-z0-9-]+)(?:\/(key|oauth\/start|oauth\/status\/([A-Za-z0-9_-]+)))?$/
+      .exec(url.pathname);
+    if (integrationMatch) {
+      const def = integrationById.get(integrationMatch[1]!);
+      if (!def) return this.json(response, 404, { error: "integração não encontrada" });
+      const action = integrationMatch[2];
+      if (request.method === "POST" && action === "key") {
+        if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+        const body = await this.body(request) as { value?: unknown };
+        const value = typeof body.value === "string" ? body.value.trim() : "";
+        if (!value || value.length > 8192)
+          return this.json(response, 422, { error: "chave inválida" });
+        this.vault().update((vault) => {
+          vault.credentials[def.envVar] = { value, source: "manual" };
+        });
+        return this.json(response, 200, await this.integrationsStatus());
+      }
+      if (request.method === "DELETE" && !action) {
+        if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+        this.vault().update((vault) => {
+          delete vault.credentials[def.envVar];
+          delete vault.credentials[oauthTokenVariable(def)];
+        });
+        return this.json(response, 200, await this.integrationsStatus());
+      }
+      if (request.method === "POST" && action === "oauth/start") {
+        if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+        if (def.kind === "apikey")
+          return this.json(response, 422, { error: "integração sem OAuth" });
+        try {
+          const started = await this.services().brokerStart(def.parent ?? def.id);
+          this.pollOAuth(def.parent ?? def.id, started.state, started.verifier);
+          return this.json(response, 200,
+            { state: started.state, authorizationUrl: started.authorizationUrl });
+        } catch (error) {
+          if (error instanceof ServicesError)
+            return this.json(response, error.status, { error: error.message });
+          throw error;
+        }
+      }
+      if (request.method === "GET" && action?.startsWith("oauth/status/")) {
+        const job = this.oauthJobs.get(integrationMatch[3]!);
+        if (!job || job.provider !== (def.parent ?? def.id))
+          return this.json(response, 404, { error: "conexão OAuth não encontrada" });
+        return this.json(response, 200, { status: job.status });
+      }
     }
     return this.json(response, 404, { error: "rota não encontrada" });
   }

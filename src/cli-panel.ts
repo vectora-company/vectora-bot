@@ -31,6 +31,8 @@ export async function runCliPanel(rawEnv: NodeJS.ProcessEnv, signal?: AbortSigna
     configPath: botConfigPath(env),
     token,
     servicesUrl: panelServicesUrl(env),
+    credentialsPath: resolve(env.VECTORA_BOT_CREDENTIALS_PATH?.trim() ||
+      "./data/vectora-bot-credentials.json"),
   });
   const address = await panel.listen(host, port);
   console.error(`Vectora Bot painel (sem chat): http://${address.host}:${address.port}`);

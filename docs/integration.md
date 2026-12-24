@@ -433,6 +433,20 @@ agente nem execução de ferramenta no painel; conversas e aprovações ficam
 nos canais. Segredos nunca são gravados na configuração nem devolvidos pela
 API.
 
+Ao abrir sem conta conectada, o painel pede login na conta Vectora
+(email+senha contra `POST /license/agent-login` do Services, o mesmo fluxo
+do desktop) com opção de continuar self-hosted. O menu **Integrações**
+lista o mesmo catálogo do settings do Vectora (providers de modelo, GitHub,
+GitLab, Google/Drive/Gmail, Slack, Telegram, Discord, produtos Google e
+Microsoft e demais produtos OAuth do broker): conectar via OAuth usa o
+broker do Services (`/oauth/integrations/*`, claim one-shot), chave manual
+continua disponível e desconectar remove a credencial local. Conta e
+credenciais ficam no cofre local `./data/vectora-bot-credentials.json`
+(ou `VECTORA_BOT_CREDENTIALS_PATH`), arquivo `0600` fora da configuração
+versionada; a API só devolve status, nunca valores. O Services ainda não
+tem cofre de conexões da conta, então integrações conectadas numa instância
+não aparecem automaticamente em outra.
+
 ## Configuração versionada v3, reload e segredos
 
 O arquivo de configuração versionada (padrão `./data/vectora-bot.json`, ou

@@ -94,6 +94,8 @@ dialog::backdrop{background:#0008}
 <button data-page="provider"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>${t("models")}</button>
 <button data-page="channelsPage"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></svg>${t("channels")}</button>
 <button data-page="repositoriesPage"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>${t("repositories")}</button>
+<button data-page="accountPage"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>${t("account")}</button>
+<button data-page="integrationsPage"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M11 5l2-2a4 4 0 0 1 6 6l-2 2M13 19l-2 2a4 4 0 0 1-6-6l2-2"/></svg>${t("integrations")}</button>
 <button data-page="policy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM8 12l3 3 5-6"/></svg>${t("policy")}</button>
 </nav>
 <div class="sidefoot">
@@ -160,6 +162,19 @@ dialog::backdrop{background:#0008}
 <label>${t("user_tokens")} <input id="tokensPerDayPerUser" type="number" min="1"></label></section>
 <button class="action" id="save" type="submit" hidden>${t("save")}</button>
 </form>
+<section data-view="accountPage" hidden><div class="card"><h2>${t("account")}</h2>
+<p class="muted" id="accountStatus">${t("loading")}</p>
+<div id="accountLogin">
+<label>${t("email")} <input id="accountEmail" type="email" autocomplete="username"></label>
+<label>${t("password")} <input id="accountPassword" type="password" autocomplete="current-password"></label>
+<p><button class="action" id="accountConnect" type="button">${t("account_login")}</button>
+<button class="menu-item" id="accountSkip" type="button" style="width:auto;display:inline-flex">${t("account_self_hosted")}</button></p>
+</div>
+<button class="menu-item" id="accountDisconnect" type="button" hidden>${t("account_disconnect")}</button>
+</div></section>
+<section data-view="integrationsPage" hidden>
+<input id="integrationSearch" placeholder="${t("integration_search")}" aria-label="${t("integration_search")}" style="margin-bottom:12px">
+<div id="integrationList"></div></section>
 <p id="message" role="status"></p>
 </main></div></div>
 <div id="locked" hidden role="dialog" aria-modal="true" class="lock-screen"><div class="card">
@@ -175,7 +190,9 @@ const pages={
  provider:[labels.models,labels.models_desc],
  channelsPage:[labels.channels,labels.channels_desc],
  repositoriesPage:[labels.repositories,labels.repositories_desc],
- policy:[labels.policy,labels.policy_desc]
+ policy:[labels.policy,labels.policy_desc],
+ accountPage:[labels.account,labels.account_desc],
+ integrationsPage:[labels.integrations,labels.integrations_desc]
 };
 function navigate(next){
  if(!pages[next])return;
@@ -185,7 +202,7 @@ function navigate(next){
   if(el.dataset.page===next)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");
  });
  document.querySelectorAll("[data-tab]").forEach(el=>el.setAttribute("aria-selected",String(el.dataset.tab===(next==="overview"?"overview":"settings"))));
- $("save").hidden=next==="overview";$("message").textContent="";
+ $("save").hidden=["overview","accountPage","integrationsPage"].includes(next);$("message").textContent="";
 }
 document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
 document.querySelectorAll("[data-tab]").forEach(el=>el.onclick=()=>navigate(el.dataset.tab==="overview"?"overview":"persona"));
@@ -295,6 +312,8 @@ async function connect(){
   summary($("channelStatus"),s.channels.map(c=>c.channel+" · "+c.sessions+" "+labels.session_unit+" · "+c.pendingApprovals+" "+labels.approval_unit),labels.no_activity);
   summary($("turnStatus"),Object.entries(s.turns).map(([k,v])=>k+" · "+v),labels.no_turns);
   config=await api("/api/config");fill();
+  const acct=await loadAccount();loadIntegrations().catch(()=>{});
+  if(!acct.connected)navigate("accountPage");
  }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
 }
 $("settings").onsubmit=async e=>{
@@ -313,6 +332,82 @@ $("settings").onsubmit=async e=>{
   config=saved;fill();$("message").textContent=labels.saved;
  }catch(e){$("message").textContent=labels.save_error+": "+e.message}
 };
+
+let account=null, integrations=[];
+async function loadAccount(){
+ account=await api("/api/account");
+ const el=$("accountStatus");
+ if(account.connected){
+  el.textContent=labels.account_connected+(account.email?" · "+account.email:"")+(account.tier?" · "+account.tier:"");
+  $("accountLogin").hidden=true;$("accountDisconnect").hidden=false;
+ }else{
+  el.textContent=labels.not_connected;
+  $("accountLogin").hidden=false;$("accountDisconnect").hidden=true;
+ }
+ return account;
+}
+$("accountConnect").onclick=async()=>{
+ try{
+  account=await api("/api/account/login",{method:"POST",body:JSON.stringify({
+   email:$("accountEmail").value,password:$("accountPassword").value})});
+  $("accountPassword").value="";await loadAccount();navigate("integrationsPage");loadIntegrations();
+ }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
+};
+$("accountSkip").onclick=()=>navigate("overview");
+$("accountDisconnect").onclick=async()=>{
+ try{await api("/api/account/logout",{method:"POST"});await loadAccount()}
+ catch(e){$("message").textContent=labels.connection_error+": "+e.message}
+};
+function renderIntegrations(){
+ const q=$("integrationSearch").value.toLocaleLowerCase().trim();
+ const box=$("integrationList");box.replaceChildren();
+ for(const item of integrations){
+  if(q&&!(item.name+" "+item.id).toLocaleLowerCase().includes(q))continue;
+  const card=document.createElement("div");card.className="card";
+  const title=document.createElement("h2");title.textContent=item.name+" · "+
+   (item.connected?labels.connected_label:labels.not_connected);card.append(title);
+  const desc=document.createElement("p");desc.className="muted";desc.textContent=item.description;card.append(desc);
+  if(item.kind!=="apikey"){
+   const oauth=document.createElement("button");oauth.type="button";oauth.className="action";
+   oauth.textContent=item.oauthConfigured?labels.connect_oauth:labels.oauth_unavailable;
+   oauth.disabled=!item.oauthConfigured||item.oauthConnected;
+   oauth.onclick=async()=>{
+    const popup=window.open("","_blank");if(popup)popup.opener=null;
+    try{
+     const started=await api("/api/integrations/"+item.id+"/oauth/start",{method:"POST"});
+     if(popup)popup.location.href=started.authorizationUrl;
+     for(let i=0;i<150;i++){
+      await new Promise(r=>setTimeout(r,2000));
+      const st=await api("/api/integrations/"+item.id+"/oauth/status/"+started.state);
+      if(st.status==="connected"){await loadIntegrations();return}
+      if(st.status!=="pending")throw new Error(st.status);
+     }
+    }catch(e){popup?.close();$("message").textContent=labels.connection_error+": "+e.message}
+   };
+   card.append(oauth);
+  }
+  const key=document.createElement("input");key.type="password";
+  key.placeholder=labels.api_key;key.autocomplete="off";key.style.marginTop="10px";card.append(key);
+  const save=document.createElement("button");save.type="button";save.className="menu-item";
+  save.style.width="auto";save.textContent=labels.save_key;
+  save.onclick=async()=>{
+   try{await api("/api/integrations/"+item.id+"/key",{method:"POST",
+    body:JSON.stringify({value:key.value})});key.value="";await loadIntegrations()}
+   catch(e){$("message").textContent=labels.save_error+": "+e.message}
+  };card.append(save);
+  if(item.connected){
+   const off=document.createElement("button");off.type="button";off.className="menu-item";
+   off.style.width="auto";off.textContent=labels.disconnect;
+   off.onclick=async()=>{await api("/api/integrations/"+item.id,{method:"DELETE"});loadIntegrations()};
+   card.append(off);
+  }
+  box.append(card);
+ }
+}
+async function loadIntegrations(){
+ const data=await api("/api/integrations");integrations=data.integrations;renderIntegrations();
+}
+$("integrationSearch").oninput=renderIntegrations;
 navigate("overview");connect();
 </script></body></html>`;
 }
