@@ -40,7 +40,16 @@
     "LICENSE",
     "NOTICE",
     "assets/logo.svg",
+    "assets/symbol.svg",
+    "assets/bot-mark-muted.svg",
     "assets/banner.svg",
+    "assets/banner.png",
+    "assets/logo.png",
+    "assets/logo-1080.png",
+    "assets/favicon-16x16.png",
+    "assets/favicon-32x32.png",
+    "assets/apple-touch-icon.png",
+    "assets/social-preview.svg",
     "assets/social-preview.png",
     "assets/favicon.ico",
     "assets/vectora-ui.css",
@@ -70,7 +79,8 @@
     "lint": "node scripts/lint.mjs",
     "i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --emit-ts-declarations",
     "test:browser": "bun run i18n && playwright test",
-    "ui:build": "tailwindcss -i scripts/vectora-ui.css -o assets/vectora-ui.css --minify"
+    "ui:build": "tailwindcss -i scripts/vectora-ui.css -o assets/vectora-ui.css --minify",
+    "assets:generate": "bun scripts/generate-brand-assets.mjs"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.4",
@@ -90,6 +100,7 @@
     "@types/node": "24.19.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5",
     "typescript": "7.0.2",
     "vitest": "4.1.12"

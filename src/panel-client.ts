@@ -1,15 +1,17 @@
 // Browser code is embedded as ASCII so Bun and Node preserve its escapes identically.
 export const PANEL_CLIENT = String.raw`
-let csrf="", identity="", snapshot=null, revisions={}, page="overview", account=null, integrations=[];
+let csrf="", identity="", snapshot=null, revisions={}, page="triage", account=null, integrations=[];
 const $=id=>document.getElementById(id);
 const units={
  persona:["persona"], models:["provider","embeddings","transcription","decision"], channels:["channels"],
  repositories:["repositories","repositoryOverrides"], policy:["rules","language","budgets"],
  user:["user"]
 };
-const pageUnit={persona:"persona",provider:"models",integrationsPage:"channels",
+const pageUnit={persona:"persona",providersPage:"models",modelsPage:"models",decisionModelsPage:"models",channelsPage:"channels",
  repositoriesPage:"repositories",policy:"policy",userPage:"user"};
 let providerKeys={presets:{},profiles:{},decision:false};
+let pullRequests=[], botLogin=null, unavailableRepositories=[], triageMessage="", triageView="action", selectedPullRequest=null;
+const pageScrollPositions={};
 const detectedModels={};
 const presetIds=["llamacpp","ollama","dmr","huggingface","openrouter","ninerouter"];
 const pages=Object.fromEntries(viewDefinitions.map(view=>
@@ -66,17 +68,21 @@ async function api(path,options={}){
 }
 function navigate(next,focus=false){
  if(!pages[next])return;
+ if(page!==next){pageScrollPositions[page]=document.querySelector("main")?.scrollTop||0}
  page=next;
+ $("workspaceTabs").hidden=!(["triage","prAutomations"].includes(next));
  document.querySelectorAll("[data-view]").forEach(el=>el.hidden=el.dataset.view!==next);
  $("morePage").hidden=next!=="morePage";
  $("title").textContent=pages[next][0];$("subtitle").textContent=pages[next][1];
  document.querySelectorAll("[data-page]").forEach(el=>{
   if(el.dataset.page===next)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");
  });
+ document.querySelectorAll(".workspace-tab").forEach(el=>el.setAttribute("aria-selected",String(el.dataset.page===next)));
  if(snapshot)fillPage();
  updateBar();
  if(next==="generalPage")loadStorage().catch(e=>notice(e.message));
- document.querySelector("main")?.scrollTo(0,0);
+ if(next==="prAutomations")renderAutomations();
+ if(document.querySelector("main"))document.querySelector("main").scrollTop=pageScrollPositions[next]||0;
  document.querySelector("aside nav [aria-current=page]")?.scrollIntoView({block:"nearest"});
  if(focus)$("title").focus({preventScroll:true});
 }
@@ -137,7 +143,7 @@ $("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&innerWidth>768){
  e.preventDefault();if(!dialog.open)openSearch();
 }});
-const groups=[...new Set(viewDefinitions.filter(v=>!v.primary).map(v=>v.mobileGroup))]
+const groups=[...new Set(viewDefinitions.filter(v=>v.surface==="sidebar"&&!v.primary).map(v=>v.mobileGroup))]
  .map(group=>[labels[group],viewDefinitions.filter(v=>!v.primary&&v.mobileGroup===group).map(v=>v.id)]);
 function renderMore(){
  const box=$("morePage");box.replaceChildren();
@@ -151,9 +157,10 @@ function renderMore(){
 }
 const bindings={
  persona:[["personaName","persona","name"],["personaInstructions","persona","instructions"]],
- provider:[["providerBaseUrl","provider","baseUrl"],["providerModel","provider","model"],
+ providersPage:[["providerFallback","provider","fallback"]],
+ modelsPage:[["providerBaseUrl","provider","baseUrl"],["providerModel","provider","model"],
  ...["embeddings","transcription"].flatMap(k=>[[k+"Url",k,"baseUrl"],[k+"Model",k,"model"],[k+"Protocol",k,"protocol"]]),
-  ["providerFallback","provider","fallback"]],
+ ],
  repositoriesPage:[["repositoriesMode","repositories","mode"],["repositories","repositories","names"]],
  policy:[["language","language"],["rules","rules"],["tokensPerDay","budgets","tokensPerDay"],
  ["tokensPerDayPerUser","budgets","tokensPerDayPerUser" ]],
@@ -173,8 +180,9 @@ function fillPage(){
   const value=getPath(data,path);
   $(id).value=listFields.has(id)?(value||[]).join("\n"):(value??"");
  }
- if(page==="integrationsPage")renderChannels(data);
- if(page==="provider"){renderProfiles(data.provider.profiles);renderPresets(data);renderDecision(data)}
+ if(page==="channelsPage")renderChannels(data);
+ if(page==="providersPage"){renderProfiles(data.provider.profiles);renderPresets(data)}
+ if(page==="decisionModelsPage")renderDecision(data);
  if(page==="repositoriesPage")renderOverrides(data);
  if(page==="generalPage"){$("locale").value=document.documentElement.lang;syncSegmented()}
 }
@@ -223,7 +231,7 @@ function setSwitch(node,checked){
 }
 async function loadKeys(){
  try{providerKeys=await api("/api/providers/keys")}catch{return}
- if(page==="provider"&&snapshot)fillPage();
+ if(["providersPage","decisionModelsPage"].includes(page)&&snapshot)fillPage();
 }
 function renderPresets(data){
  for(const id of presetIds){
@@ -429,7 +437,7 @@ function capture(){
   const v=listFields.has(id)?lines(raw):numberFields.has(id)?(raw?Number(raw):undefined):(raw||undefined);
   setPath(d.value,path,v);
  }
- if(page==="provider"){
+ if(page==="providersPage"){
   d.value.provider.profiles=[...document.querySelectorAll("[data-profile-index]")].map(card=>{
    const result={};
    card.querySelectorAll("[data-profile-field]").forEach(el=>{if(el.value)result[el.dataset.profileField]=el.value});
@@ -439,6 +447,8 @@ function capture(){
    const endpoint=$("preset-"+id+"-endpoint");
    if(endpoint&&endpoint.value)d.value.provider.presets[id].endpoint=endpoint.value;
   }
+ }
+ if(page==="decisionModelsPage"){
   d.value.decision={
    enabled:$("decisionEnabled").getAttribute("aria-checked")==="true",
    provider:$("decisionProvider").value,
@@ -449,7 +459,7 @@ function capture(){
     .map(box=>box.dataset.decisionSurface),
   };
  }
- if(page==="integrationsPage"){
+ if(page==="channelsPage"){
   document.querySelectorAll("[data-channel]").forEach(el=>d.value.channels[el.dataset.channel].enabled=el.checked);
   document.querySelectorAll("[data-channel-field]").forEach(el=>d.value.channels[el.dataset.channelField][el.dataset.key]=lines(el.value));
  }
@@ -529,39 +539,68 @@ async function changeLocale(locale,persist=true){
  }catch(e){notice(e.message)}
 }
 $("locale").onchange=()=>changeLocale($("locale").value);
-function renderHealth(health){
- if(!health)return;
- const box=$("healthStatus");box.replaceChildren();
- const names={initializing:labels.initializing,connected:labels.connected_state,reconnecting:labels.reconnecting,
-  disconnected:labels.disconnected,unknown:labels.unknown,running:labels.running,unavailable:labels.disconnected};
- const date=n=>n?new Date(n).toLocaleString(document.documentElement.lang):labels.unknown;
- const row=(title,state,detail,tone)=>{
-  const templates=$("healthRowTemplates").content;
-  const source=templates.querySelector('[data-tone="'+tone+'"]')||templates.firstElementChild;
-  const line=source.cloneNode(true);
-  line.querySelector("[data-row-title]").textContent=title;
-  line.querySelector('[data-slot="settings-status"]').textContent=state;
-  const meta=line.querySelector("[data-row-detail]");meta.textContent=detail;if(!detail)meta.remove();
-  box.append(line);
- };
- for(const c of health.channels){
-  const state=names[c.connection]||labels.disconnected;
-  const detail=!c.measuredAt?labels.health_no_channel:
-   c.collection?.state==="stale"?labels.health_stale+" "+String.fromCodePoint(183)+" "+date(c.measuredAt):
-   labels.process+": "+(names[c.process]||labels.running)+" "+String.fromCodePoint(183)+" "+date(c.measuredAt);
-  row(c.channel,state,detail,
-    c.connection==="connected"?"success":c.connection==="reconnecting"?"warning":"neutral");
+function isActionable(pr){return !!botLogin&&Array.isArray(pr.requestedReviewers)&&pr.requestedReviewers.some(login=>login.toLowerCase()===botLogin.toLowerCase())}
+function renderTriage(){
+ const list=$("triageList"), detail=$("triageDetail"), search=$("triageSearch").value.trim().toLowerCase();
+ const repository=$("triageRepository").value;
+ const actionable=pullRequests.filter(isActionable);
+ $("triageActionCount").textContent=actionable.length;$("triageAllCount").textContent=pullRequests.length;
+ document.querySelectorAll("[data-triage-view]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.triageView===triageView)));
+ const source=triageView==="action"?actionable:pullRequests;
+ const visible=source.filter(pr=>(!repository||pr.repository===repository)&&
+  (!search||[pr.title,pr.repository,pr.author||"",String(pr.number)].join(" ").toLowerCase().includes(search)));
+ list.replaceChildren();
+ if(!visible.length){const empty=el("p","text-sm text-muted-foreground",source.length?labels.triage_empty:triageView==="all"?labels.triage_empty_all:labels.triage_empty);list.append(empty)}
+ for(const pr of visible){
+  const button=document.createElement("button");button.type="button";button.className="triage-item";
+  if(selectedPullRequest?.repository===pr.repository&&selectedPullRequest?.number===pr.number)button.setAttribute("aria-current","true");
+  const title=el("strong","triage-item-title",pr.title);const repo=el("span","triage-item-meta",pr.repository+" #"+pr.number);
+  const author=el("span","triage-item-meta",pr.author||labels.unknown);button.append(title,repo,author);
+  if(isActionable(pr))button.append(statusBadge(labels.triage_requested,"info"));
+  button.onclick=()=>{selectedPullRequest=pr;renderTriage()};list.append(button);
  }
- row(labels.deliveries,String(health.queue.size),labels.queue_age+": "+(health.queue.size===0?labels.no_items:health.queue.ageMs==null?labels.unknown:Math.round(health.queue.ageMs/1000)+"s"),"neutral");
- row(labels.engine_health,names[health.engine.state]||labels.unknown,labels.last_read+": "+date(health.measuredAt),
-  health.engine.state==="running"?"success":"neutral");
- row(labels.last_turn,date(health.lastCompletedTurnStartedAt),"","neutral");
+ if(!selectedPullRequest||!visible.some(pr=>pr.repository===selectedPullRequest.repository&&pr.number===selectedPullRequest.number))selectedPullRequest=visible[0]||null;
+ detail.replaceChildren();
+ if(selectedPullRequest){const pr=selectedPullRequest;
+  detail.append(el("h2","triage-detail-title",pr.title));
+  detail.append(el("p","triage-item-meta",pr.repository+" #"+pr.number));
+  const rows=[[labels.triage_author,pr.author||labels.unknown],[labels.triage_branches,pr.base+" → "+pr.head],
+   [labels.triage_updated,new Date(pr.updatedAt).toLocaleString(document.documentElement.lang)]];
+  for(const [name,value] of rows){const row=el("div","triage-detail-row");row.append(el("span","text-muted-foreground",name),el("span","",value));detail.append(row)}
+  if(pr.draft)detail.append(statusBadge(labels.triage_draft,"neutral"));
+  if(isActionable(pr))detail.append(statusBadge(labels.triage_requested,"info"));
+  if(pr.labels?.length){const labelRow=el("div","triage-labels");for(const name of pr.labels)labelRow.append(statusBadge(name,"neutral"));detail.append(labelRow)}
+  const link=el("a","button mt-3",labels.triage_open_github);link.href=pr.url;link.target="_blank";link.rel="noopener noreferrer";detail.append(link);
+ }else detail.append(el("p","text-sm text-muted-foreground",labels.triage_select_pr));
+ const status=$("triageStatus");status.textContent=triageMessage|| (unavailableRepositories.length?labels.triage_partial:"");
 }
-async function refreshHealth(){try{const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
-  const s=await api("/api/status");renderHealth(s.health)}catch{
-  $("healthStatus").textContent=labels.unknown;
-}}
-setInterval(()=>{if(csrf)refreshHealth()},10000);
+async function loadTriage(){
+ const status=$("triageStatus");triageMessage=labels.loading;status.textContent=triageMessage;
+ try{
+  const data=await api("/api/triage/pull-requests");
+  if(!data.configured){pullRequests=[];botLogin=null;unavailableRepositories=[];triageMessage=labels.triage_unconfigured;renderTriage();return}
+  pullRequests=Array.isArray(data.pullRequests)?data.pullRequests:[];botLogin=data.botLogin||null;
+  triageMessage="";
+  unavailableRepositories=Array.isArray(data.unavailableRepositories)?data.unavailableRepositories:[];
+  const select=$("triageRepository"),current=select.value,names=[...new Set(pullRequests.map(pr=>pr.repository))].sort();
+  select.replaceChildren(new Option(labels.triage_all_repositories,""),...names.map(name=>new Option(name,name)));
+  select.value=names.includes(current)?current:"";renderTriage();
+ }catch{pullRequests=[];botLogin=null;unavailableRepositories=[];triageMessage=labels.triage_unavailable;renderTriage()}
+}
+document.querySelectorAll("[data-triage-view]").forEach(button=>button.onclick=()=>{triageView=button.dataset.triageView;renderTriage()});
+$("triageSearch").addEventListener("input",renderTriage);$("triageRepository").addEventListener("change",renderTriage);
+$("triageRefresh").onclick=loadTriage;
+function renderAutomations(){
+ const box=$("prAutomationSummary");if(!snapshot){box.replaceChildren();return}box.replaceChildren();
+ const github=snapshot.channels.github, scope=snapshot.repositories.mode==="all"?labels.all_repos:snapshot.repositories.names.length+" "+labels.repositories;
+ const model=snapshot.provider.model||labels.unknown, decision=snapshot.decision.enabled?labels.triage_enabled:labels.triage_disabled;
+ const rows=[[labels.triage_github_state,github.enabled?labels.triage_enabled:labels.triage_disabled,"channelsPage",labels.triage_edit_channels],
+  [labels.triage_repositories_state,scope,"repositoriesPage",labels.triage_edit_repositories],
+  [labels.models,model,"modelsPage",labels.models],
+  [labels.decision_models,decision+(snapshot.decision.model?" · "+snapshot.decision.model:""),"decisionModelsPage",labels.decision_models]];
+ for(const [title,value,pageId,action] of rows){const card=el("section","card automation-row");card.append(el("h2","",title),el("p","text-sm text-muted-foreground",value));
+  const button=el("button","button",action);button.type="button";button.dataset.page=pageId;button.onclick=()=>navigate(pageId,true);card.append(button);box.append(card)}
+}
 async function connect(){
  try{
   const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
@@ -570,13 +609,9 @@ async function connect(){
   if(!account.connected){$("wizard").hidden=false;resumeOAuth();$("wizardEmail").focus();return}
   $("wizard").hidden=true;
   const data=await api("/api/config");snapshot=data.config;revisions=data.revisions;
-  const s=await api("/api/status");renderHealth(s.health);$("version").textContent=s.version;
-  $("sessions").textContent=s.sessions;$("queued").textContent=s.queuedReviews;
-  $("undelivered").textContent=s.undelivered;$("usage").textContent=s.usage.totalTokens;
-  summary($("channelStatus"),s.channels.map(c=>c.channel+" "+String.fromCodePoint(183)+" "+c.sessions+" "+labels.sessions_label+" "+String.fromCodePoint(183)+" "+c.pendingApprovals+" "+labels.approvals_label),labels.no_activity);
-  summary($("turnStatus"),Object.entries(s.turns).map(([k,v])=>k+" "+String.fromCodePoint(183)+" "+v),labels.no_turns);
+  const s=await api("/api/status");$("version").textContent=s.version;
   await loadAccount();loadIntegrations().catch(()=>{});loadKeys();
-  navigate("overview");
+  navigate("triage");loadTriage();
  }catch(e){notice(labels.connection_error+": "+e.message)}
 }
 function summary(el,rows,empty){el.replaceChildren();if(!rows.length){el.textContent=empty;return}
@@ -588,13 +623,12 @@ async function loadStorage(){
 }
 function renderAccountIdentity(){
  const display=account?.name||account?.email||(account?.connected?labels.account:labels.loading);
- const secondary=account?.name&&account?.email?account.email:"";
+ const tier=account?.tier?account.tier.charAt(0).toUpperCase()+account.tier.slice(1):"";
  const initials=(account?.name?account.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("")
   :(account?.email||display)[0]||"").toUpperCase();
  document.querySelectorAll("[data-account-name]").forEach(el=>el.textContent=display);
- document.querySelectorAll("[data-account-email]").forEach(el=>el.textContent=secondary);
  document.querySelectorAll("[data-account-plan]").forEach(el=>
-  el.textContent=account?.tier?labels.plan+" "+String.fromCodePoint(183)+" "+account.tier:(account?.status||""));
+  el.textContent=tier?labels.plan+" "+String.fromCodePoint(183)+" "+tier:"");
  document.querySelectorAll("[data-account-avatar]").forEach(el=>{
   el.replaceChildren();
   if(account?.avatarUrl){const img=document.createElement("img");img.src=account.avatarUrl;
@@ -893,7 +927,7 @@ async function loadIntegrations(){
 }
 $("integrationSearch").oninput=renderIntegrations;
 
-renderMore();applyTheme();navigate("overview");
+renderMore();applyTheme();navigate("triage");
 let initialLocale=null;try{initialLocale=localStorage.getItem("vectora-panel-locale")}catch{}
 if(initialLocale&&initialLocale!==document.documentElement.lang)changeLocale(initialLocale,false);
 connect();
