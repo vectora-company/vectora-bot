@@ -1,3 +1,4 @@
+import { reportChannelHealth } from "./panel-health.js";
 import { resolve } from "node:path";
 import { z } from "zod";
 import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
@@ -62,7 +63,7 @@ async function runChannel(
   rawEnv: NodeJS.ProcessEnv,
   channelName: "slack" | "discord",
   config: z.infer<typeof slackConfig> | z.infer<typeof discordConfig>,
-  create: (store: SessionStore, allowedUsers: string[], allowedThreads?: string[]) => RunnableChannel,
+  create: (store: SessionStore, allowedUsers: string[], allowedThreads?: string[], health?: ReturnType<typeof reportChannelHealth>) => RunnableChannel,
   envAllowedUsers: readonly string[],
   envAllowedThreads: readonly string[] | undefined,
   signal?: AbortSignal,
@@ -74,7 +75,8 @@ async function runChannel(
   const allowedThreads = effectiveAllowedThreads(declarative, channelName, envAllowedThreads);
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
-  const channel = create(store, allowedUsers, allowedThreads);
+  const health = reportChannelHealth(store, channelName, () => binding.runContractVersion() === 1);
+  const channel = create(store, allowedUsers, allowedThreads, health);
   const baseOptions = {
     operator: config.VECTORA_BOT_OPERATOR,
     baseUrl: config.VECTORA_ENGINE_BASE_URL,
@@ -125,13 +127,15 @@ async function runChannel(
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);
     }
+    health.stop();
     store.close();
   }
 }
 
 export async function runCliSlack(env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<void> {
   const config = parse(slackConfig, env, "Slack");
-  await runChannel(env, "slack", config, (store, allowedUsers, allowedThreads) => new SlackChannel({
+  await runChannel(env, "slack", config, (store, allowedUsers, allowedThreads, health) => new SlackChannel({
+    ...(health ? { onHealth: health.connection } : {}),
     store,
     operator: config.VECTORA_BOT_OPERATOR,
     appToken: config.VECTORA_SLACK_APP_TOKEN,
@@ -143,7 +147,8 @@ export async function runCliSlack(env: NodeJS.ProcessEnv, signal?: AbortSignal):
 
 export async function runCliDiscord(env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<void> {
   const config = parse(discordConfig, env, "Discord");
-  await runChannel(env, "discord", config, (store, allowedUsers, allowedThreads) => new DiscordChannel({
+  await runChannel(env, "discord", config, (store, allowedUsers, allowedThreads, health) => new DiscordChannel({
+    ...(health ? { onHealth: health.connection } : {}),
     store,
     operator: config.VECTORA_BOT_OPERATOR,
     botToken: config.VECTORA_DISCORD_BOT_TOKEN,

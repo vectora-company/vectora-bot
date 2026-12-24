@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 
@@ -204,13 +205,42 @@ export function loadBotConfig(path: string): BotConfig {
 }
 
 /** Escrita atômica: temporário no mesmo diretório, permissões restritas e rename. */
-export function saveBotConfig(path: string, config: BotConfig): BotConfig {
+function writeBotConfig(path: string, config: BotConfig): BotConfig {
   const normalized = normalize(botConfigSchema.parse(config));
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const temporary = `${path}.tmp-${process.pid}`;
-  writeFileSync(temporary, `${JSON.stringify(normalized, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temporary, path);
+  const temporary = `${path}.tmp-${randomUUID()}`;
+  try {
+    writeFileSync(temporary, `${JSON.stringify(normalized, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    renameSync(temporary, path);
+  } finally { rmSync(temporary, { force: true }); }
   return normalized;
+}
+
+/** Serialize all writers across processes. An abandoned lock requires operator inspection. */
+export function updateBotConfig(path: string, update: (current: BotConfig) => BotConfig): BotConfig {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const lock = path + ".lock";
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    try { mkdirSync(lock, { mode: 0o700 }); break; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (Date.now() >= deadline) throw new Error("Configuração bloqueada; verifique o processo proprietário");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    writeFileSync(lock + "/owner", String(process.pid), { mode: 0o600 });
+    return writeBotConfig(path, update(loadBotConfig(path)));
+  } finally { rmSync(lock, { recursive: true, force: true }); }
+}
+
+export function saveBotConfig(path: string, config: BotConfig, expected?: BotConfig): BotConfig {
+  return updateBotConfig(path, current => {
+    if (existsSync(path) && (!expected || JSON.stringify(current) !== JSON.stringify(expected)))
+      throw new Error("Revisão da configuração desatualizada");
+    return config;
+  });
 }
 
 export interface ResolvedRepositoryConfig {

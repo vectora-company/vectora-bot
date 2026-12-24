@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -53,7 +53,7 @@ describe("versioned bot configuration", () => {
     expect(resolveRepositoryConfig(loadBotConfig(path), "OWNER/REPO")).toEqual({
       enabled: true, language: "pt-BR", rules: "Global\n\nSpecific",
     });
-    saveBotConfig(path, { ...config, repositoryOverrides: {} });
+    saveBotConfig(path, { ...config, repositoryOverrides: {} }, config);
     expect(resolveRepositoryConfig(loadBotConfig(path), "owner/repo")).toEqual({
       enabled: true, language: "en", rules: "Global",
     });
@@ -73,6 +73,9 @@ describe("versioned bot configuration", () => {
     expect(() => loadBotConfig(path)).toThrow(/not valid JSON/);
     expect(readFileSync(path, "utf8")).toBe("{broken");
 
+    expect(() => saveBotConfig(path, defaultBotConfig())).toThrow(/not valid JSON/);
+    expect(readFileSync(path, "utf8")).toBe("{broken");
+    rmSync(path);
     const saved = saveBotConfig(path, migrateBotConfig({
       version: 1, repositories: { mode: "all", names: [] },
     }));

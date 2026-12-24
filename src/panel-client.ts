@@ -1,0 +1,428 @@
+// Browser code is embedded as ASCII so Bun and Node preserve its escapes identically.
+export const PANEL_CLIENT = String.raw`
+let csrf="", identity="", snapshot=null, revisions={}, page="overview", account=null, integrations=[];
+const $=id=>document.getElementById(id);
+const units={
+ persona:["persona"], models:["provider","embeddings","transcription"], channels:["channels"],
+ repositories:["repositories","repositoryOverrides"], policy:["rules","language","budgets"],
+ user:["user"]
+};
+const pageUnit={persona:"persona",provider:"models",providersPage:"models",channelsPage:"channels",
+ repositoriesPage:"repositories",policy:"policy"};
+const pages={
+ overview:[labels.overview,labels.overview_desc],persona:[labels.persona,labels.persona_desc],
+ provider:[labels.models,labels.models_desc],channelsPage:[labels.channels,labels.channels_desc],
+ repositoriesPage:[labels.repositories,labels.repositories_desc],policy:[labels.policy,labels.policy_desc],
+ accountPage:[labels.account,labels.account_desc],integrationsPage:[labels.integrations,labels.integrations_desc],
+ generalPage:[labels.general,labels.general_desc],userPage:[labels.user,labels.user_desc],
+ providersPage:[labels.providers,labels.providers_desc],storagePage:[labels.storage,labels.storage_desc],
+ memoriesPage:[labels.memories,labels.memories_desc],morePage:[labels.more,labels.general_desc]
+};
+const drafts={}, invalid={}, busy=new Set();
+const clone=x=>structuredClone(x);
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const lines=s=>s.split("\n").map(x=>x.trim()).filter(Boolean);
+function slot(obj,path){
+ let v=obj;
+ for(const k of path){if(v===null||typeof v!=="object"||!Object.hasOwn(v,k))return {exists:false};v=v[k]}
+ return {exists:true,value:v};
+}
+function changes(a,b,path){
+ if(equal(a,b))return [];
+ if(a.exists&&b.exists&&a.value&&b.value&&typeof a.value==="object"&&typeof b.value==="object"&&
+ !Array.isArray(a.value)&&!Array.isArray(b.value)){
+  return [...new Set([...Object.keys(a.value),...Object.keys(b.value)])].flatMap(k=>
+   changes(slot(a.value,[k]),slot(b.value,[k]),[...path,k]));
+ }
+ return [{path,original:a,proposed:b}];
+}
+function unitChanges(unit,base,value){
+ return units[unit].flatMap(k=>changes(slot(base,[k]),slot(value,[k]),[k]));
+}
+function draft(unit){
+ if(!drafts[unit])drafts[unit]={base:clone(snapshot),value:clone(snapshot),revision:revisions[unit]};
+ return drafts[unit];
+}
+function pending(unit){const d=drafts[unit];return !!d&&(!!Object.keys(invalid[unit]||{}).length||unitChanges(unit,d.base,d.value).length>0)}
+function notice(text){$("message").textContent=text}
+function adoptIdentity(next,nextCsrf){
+ if(nextCsrf)csrf=nextCsrf;
+ if(!next||next===identity)return;
+ const had=Object.keys(drafts).some(pending);
+ identity=next;
+ if(had||snapshot){Object.keys(drafts).forEach(k=>delete drafts[k]);
+  Object.keys(invalid).forEach(k=>delete invalid[k]);
+  document.querySelectorAll('input[type="password"]').forEach(el=>el.value="");
+  if(snapshot)fillPage();updateBar()}
+}
+function updateBar(){
+ const unit=pageUnit[page];
+ $("saveBar").hidden=!unit||!pending(unit);
+ $("pendingLabel").textContent=labels.save;
+ $("save").disabled=busy.has(unit);
+ window.onbeforeunload=Object.keys(drafts).some(pending)?e=>{e.preventDefault();e.returnValue="";}:null;
+}
+async function api(path,options={}){
+ const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...options.headers}});
+ const data=await r.json();
+ if(!r.ok){const e=new Error(data.error||String(r.status));e.data=data;e.status=r.status;throw e}
+ return data;
+}
+function navigate(next){
+ if(!pages[next])return;
+ page=next;
+ document.querySelectorAll("[data-view]").forEach(el=>el.hidden=el.dataset.view!==next);
+ $("morePage").hidden=next!=="morePage";
+ $("title").textContent=pages[next][0];$("subtitle").textContent=pages[next][1];
+ document.querySelectorAll("[data-page]").forEach(el=>{
+  if(el.dataset.page===next)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");
+ });
+ if(snapshot)fillPage();
+ updateBar();
+ if(next==="storagePage")loadStorage().catch(e=>notice(e.message));
+ if(next==="memoriesPage")loadMemories().catch(e=>notice(e.message));
+ window.scrollTo(0,0);
+}
+const navIcons={generalPage:"⚙",userPage:"♙",providersPage:"◇",memoriesPage:"▤",storagePage:"▣"};
+document.querySelectorAll("aside nav [data-page]").forEach(el=>{
+ const title=el.textContent.trim();el.setAttribute("aria-label",title);el.title=title;
+ if(!el.querySelector("svg")){const icon=document.createElement("span");icon.className="nav-icon";
+ icon.setAttribute("aria-hidden","true");icon.textContent=navIcons[el.dataset.page]||"◇";el.prepend(icon)}
+});
+document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
+$("mobileSearch").onclick=()=>openSearch();
+const menu=$("instanceMenu"),toggle=$("instanceToggle");
+function closeMenu(){menu.hidden=true;toggle.setAttribute("aria-expanded","false")}
+toggle.onclick=()=>{menu.hidden=!menu.hidden;toggle.setAttribute("aria-expanded",String(!menu.hidden))};
+document.addEventListener("click",e=>{if(!menu.contains(e.target)&&!toggle.contains(e.target))closeMenu()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!menu.hidden){closeMenu();toggle.focus()}});
+$("preferences").onclick=()=>{closeMenu();navigate("generalPage")};
+$("signOut").onclick=async()=>{
+ if(Object.keys(drafts).some(pending)&&!confirm(labels.discard_question))return;
+ try{await api("/api/logout",{method:"POST"});Object.keys(drafts).forEach(k=>delete drafts[k]);
+ document.querySelectorAll('input[type="password"]').forEach(el=>el.value="");csrf="";snapshot=null;closeMenu();$("locked").hidden=false}
+ catch(e){notice(e.message)}
+};
+$("reconnect").onclick=()=>{$("locked").hidden=true;connect()};
+const dialog=$("searchDialog");
+function searchPages(){
+ const q=$("searchInput").value.toLocaleLowerCase();
+ $("searchResults").replaceChildren();
+ for(const [key,[title]] of Object.entries(pages)){
+  if(key==="morePage"||!title.toLocaleLowerCase().includes(q))continue;
+  const b=document.createElement("button");b.textContent=title;b.onclick=()=>{navigate(key);dialog.close()};$("searchResults").append(b);
+ }
+ if(q)for(const item of integrations){
+  if(!(item.name+" "+item.id).toLocaleLowerCase().includes(q))continue;
+  const b=document.createElement("button");b.textContent=item.name;
+  b.onclick=()=>{navigate("integrationsPage");$("integrationSearch").value=item.name;renderIntegrations();dialog.close()};
+  $("searchResults").append(b);
+ }
+}
+let searchReturn=null;
+function openSearch(){searchReturn=document.activeElement;$("searchInput").value="";searchPages();dialog.showModal();$("searchInput").focus()}
+dialog.addEventListener("close",()=>{if(searchReturn?.focus)searchReturn.focus()});
+$("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&innerWidth>768){
+ e.preventDefault();if(!dialog.open)openSearch();
+}});
+const groups=[
+ [labels.account,["accountPage","userPage"]],
+ [labels.settings,["persona","provider","providersPage","policy"]],
+ [labels.repositories,["repositoriesPage","memoriesPage","storagePage"]],
+ [labels.panel_area,["generalPage"]]
+];
+function renderMore(){
+ const box=$("morePage");box.replaceChildren();
+ for(const [name,keys] of groups){
+  const card=document.createElement("div");card.className="card";
+  const h=document.createElement("h2");h.textContent=name;card.append(h);
+  for(const key of keys){const b=document.createElement("button");b.className="menu-item";
+   b.textContent=pages[key][0];b.onclick=()=>navigate(key);card.append(b)}
+  box.append(card);
+ }
+}
+const bindings={
+ persona:[["personaName","persona","name"],["personaInstructions","persona","instructions"]],
+ provider:[["providerBaseUrl","provider","baseUrl"],["providerModel","provider","model"],
+ ["embeddings","embeddings"],["transcription","transcription"]],
+ providersPage:[["providerProfiles","provider","profiles"],["providerFallback","provider","fallback"]],
+ repositoriesPage:[["repositoriesMode","repositories","mode"],["repositories","repositories","names"]],
+ policy:[["language","language"],["rules","rules"],["tokensPerDay","budgets","tokensPerDay"],
+ ["tokensPerDayPerUser","budgets","tokensPerDayPerUser" ]]
+};
+function getPath(o,keys){return keys.reduce((v,k)=>v?.[k],o)}
+function setPath(o,keys,v){
+ const parent=keys.slice(0,-1).reduce((x,k)=>x[k],o),key=keys.at(-1);
+ if(v===undefined)delete parent[key];else parent[key]=v;
+}
+const jsonFields=new Set(["embeddings","transcription","providerProfiles"]);
+const listFields=new Set(["providerFallback","repositories","approvalUsers"]);
+const numberFields=new Set(["tokensPerDay","tokensPerDayPerUser"]);
+function fillPage(){
+ const unit=pageUnit[page], data=unit?(drafts[unit]?.value||snapshot):snapshot;
+ if(!data)return;
+ for(const [id,...path] of bindings[page]||[]){
+  const value=getPath(data,path);
+  $(id).setCustomValidity(invalid[unit]?.[id]!==undefined?"JSON":"");
+  $(id).value=invalid[unit]?.[id]??(jsonFields.has(id)?JSON.stringify(value??(id==="providerProfiles"?[]:{}),null,2):
+   listFields.has(id)?(value||[]).join("\n"):(value??""));
+ }
+ if(page==="channelsPage"){
+  const box=$("channels");box.replaceChildren();
+  for(const [name,settings] of Object.entries(data.channels)){
+   const title=document.createElement("label"),check=document.createElement("input");
+   check.type="checkbox";check.checked=settings.enabled;check.dataset.channel=name;
+   title.append(check,document.createTextNode(name));box.append(title);
+   for(const key of ["allowedUsers","allowedThreads"]){
+    const label=document.createElement("label"),area=document.createElement("textarea");
+    label.textContent=(key==="allowedUsers"?labels.allowed_users:"Threads")+""+String.fromCodePoint(183)+""+name;
+    area.dataset.channelField=name;area.dataset.key=key;area.value=settings[key].join("\n");label.append(area);box.append(label);
+   }
+  }
+ }
+ if(page==="repositoriesPage")renderOverrides(data);
+ if(page==="generalPage"){$("themeSelect").value=theme;$("locale").value=document.documentElement.lang}
+}
+let overrides={};
+function renderOverrides(data){
+ const box=$("repoOverrides");box.replaceChildren();overrides=clone(data.repositoryOverrides);
+ const names=[...new Set([...data.repositories.names,...Object.keys(overrides)])];
+ for(const name of names){
+  const row=document.createElement("div");row.className="card";const h=document.createElement("h2");h.textContent=name;row.append(h);
+  for(const key of ["language","rules"]){
+   const label=document.createElement("label"),field=document.createElement(key==="rules"?"textarea":"input");
+   label.textContent=key==="language"?labels.repo_language:labels.repo_rules;
+   field.value=overrides[name]?.[key]||"";field.oninput=()=>{
+    overrides[name]??={};if(field.value)overrides[name][key]=field.value;else delete overrides[name][key];
+    if(!Object.keys(overrides[name]).length)delete overrides[name];capture();
+   };label.append(field);row.append(label);
+  }box.append(row);
+ }
+}
+function capture(){
+ const unit=pageUnit[page];if(!unit||!snapshot)return;
+ const d=draft(unit);
+ for(const [id,...path] of bindings[page]||[]){
+  const raw=$(id).value;
+  try{
+   const v=jsonFields.has(id)?JSON.parse(raw):listFields.has(id)?lines(raw):
+    numberFields.has(id)?(raw?Number(raw):undefined):(raw||undefined);
+   setPath(d.value,path,v);$(id).setCustomValidity("");if(invalid[unit])delete invalid[unit][id];
+  }catch{invalid[unit]??={};invalid[unit][id]=raw;$(id).setCustomValidity("JSON")}
+ }
+ if(page==="channelsPage"){
+  document.querySelectorAll("[data-channel]").forEach(el=>d.value.channels[el.dataset.channel].enabled=el.checked);
+  document.querySelectorAll("[data-channel-field]").forEach(el=>d.value.channels[el.dataset.channelField][el.dataset.key]=lines(el.value));
+ }
+ if(page==="repositoriesPage")d.value.repositoryOverrides=clone(overrides);
+ updateBar();
+}
+$("settings").addEventListener("input",capture);
+$("repositories").addEventListener("change",()=>{capture();if(page==="repositoriesPage")renderOverrides(draft("repositories").value)});
+$("settings").onsubmit=e=>e.preventDefault();
+$("save").onclick=async()=>{
+ const unit=pageUnit[page];if(!unit||busy.has(unit))return;
+ const view=document.querySelector('[data-view="'+page+'"]');
+ for(const field of view?.querySelectorAll("input,textarea,select")||[])if(!field.reportValidity())return;
+ capture();const d=draft(unit), sent=clone(d.value), patch=unitChanges(unit,d.base,sent);
+ if(!patch.length)return;
+ busy.add(unit);updateBar();
+ try{
+  const res=await api("/api/config",{method:"PATCH",body:JSON.stringify({unit,revision:d.revision,changes:patch})});
+  snapshot=res.config;revisions=res.revisions;
+  const later=unitChanges(unit,sent,d.value);
+  d.base=clone(snapshot);d.value=clone(snapshot);d.revision=revisions[unit];
+  for(const change of later){const parent=getPath(d.value,change.path.slice(0,-1));if(!parent)continue;
+   const k=change.path.at(-1);if(change.proposed.exists)parent[k]=change.proposed.value;else delete parent[k]}
+  if(pageUnit[page]===unit)fillPage();notice(labels.saved);
+ }catch(e){
+  if(e.status===409&&e.data?.config){
+   const remote=e.data.config, conflicts=e.data.conflicts;
+   let chosen=clone(d.value);
+   for(const path of conflicts){
+    const local=slot(chosen,path),other=slot(remote,path);
+    if(!confirm(path.join(".")+"\n"+JSON.stringify(local)+"\n"+JSON.stringify(other)+"\n"+labels.conflict_question)){
+     const parent=getPath(chosen,path.slice(0,-1));if(parent){if(other.exists)parent[path.at(-1)]=other.value;else delete parent[path.at(-1)]}
+    }
+   }
+   const edits=unitChanges(unit,d.base,chosen);d.base=clone(remote);d.value=clone(remote);d.revision=e.data.revisions[unit];
+   for(const c of edits){const p=getPath(d.value,c.path.slice(0,-1));if(p){if(c.proposed.exists)p[c.path.at(-1)]=c.proposed.value;else delete p[c.path.at(-1)]}}
+   snapshot=remote;revisions=e.data.revisions;if(pageUnit[page]===unit)fillPage();
+  }
+  notice(labels.save_error+": "+e.message);
+ }finally{busy.delete(unit);updateBar()}
+};
+$("discard").onclick=()=>{
+ const unit=pageUnit[page];if(!unit||busy.has(unit)||!confirm(labels.discard_question))return;
+ delete drafts[unit];delete invalid[unit];fillPage();updateBar();
+};
+const media=matchMedia("(prefers-color-scheme: light)");
+let theme="system";try{theme=localStorage.getItem("vectora-panel-theme")||"system"}catch{}
+function applyTheme(){
+ if(!["system","light","dark"].includes(theme))theme="system";
+ document.documentElement.dataset.theme=theme==="system"?(media.matches?"light":"dark"):theme;
+ $("themeSelect").value=theme;
+ document.querySelectorAll("[data-theme-choice]").forEach(el=>el.setAttribute("aria-pressed",String(el.dataset.themeChoice===theme)));
+}
+function setTheme(value){theme=value;try{localStorage.setItem("vectora-panel-theme",theme)}catch{}applyTheme()}
+document.querySelectorAll("[data-theme-choice]").forEach(el=>el.onclick=()=>setTheme(el.dataset.themeChoice));
+$("themeSelect").onchange=()=>setTheme($("themeSelect").value);
+media.addEventListener("change",applyTheme);
+window.addEventListener("storage",e=>{if(e.key==="vectora-panel-theme"){theme=e.newValue||"system";applyTheme()}
+ if(e.key==="vectora-panel-locale"&&e.newValue&&e.newValue!==document.documentElement.lang)changeLocale(e.newValue,false)});
+async function changeLocale(locale,persist=true){
+ if(!["pt","en","es"].includes(locale))return;
+ try{
+  const res=await fetch("/?lang="+locale),html=await res.text(),doc=new DOMParser().parseFromString(html,"text/html");
+  const script=doc.querySelector("script")?.textContent||"";
+  const line=script.split("\n").find(x=>x.startsWith("let labels="));
+  const next=JSON.parse(line.slice(11,-1));
+  const replacements=new Map(Object.keys(labels).filter(k=>labels[k]!==next[k]).map(k=>[labels[k],next[k]]));
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  while(walker.nextNode()){const node=walker.currentNode;if(node.parentElement?.tagName!=="SCRIPT"){
+   const text=node.textContent,trim=text.trim();if(replacements.has(trim))node.textContent=text.replace(trim,replacements.get(trim));
+  }}
+  document.querySelectorAll("[title],[placeholder],[aria-label]").forEach(el=>{
+   for(const attr of ["title","placeholder","aria-label"]){const v=el.getAttribute(attr);if(replacements.has(v))el.setAttribute(attr,replacements.get(v))}
+  });
+  labels=next;document.documentElement.lang=locale;$("locale").value=locale;
+  if(persist)try{localStorage.setItem("vectora-panel-locale",locale)}catch{}
+  renderMore();navigate(page);
+ }catch(e){notice(e.message)}
+}
+$("locale").onchange=()=>changeLocale($("locale").value);
+function renderHealth(health){
+ if(!health)return;
+ const box=$("healthStatus");box.replaceChildren();
+ const names={initializing:labels.initializing,connected:labels.connected_state,reconnecting:labels.reconnecting,
+  disconnected:labels.disconnected,unknown:labels.unknown,running:labels.running,unavailable:labels.disconnected};
+ const date=n=>n?new Date(n).toLocaleString(document.documentElement.lang):labels.unknown;
+ const rows=health.channels.map(c=>c.channel+" / "+labels.process+": "+names[c.process]+" / "+names[c.connection]+" / "+date(c.measuredAt));
+ rows.push(labels.queue_age+": "+(health.queue.size===0?labels.no_items:health.queue.ageMs==null?labels.unknown:Math.round(health.queue.ageMs/1000)+"s"));
+ rows.push("Engine: "+(names[health.engine.state]||labels.unknown));
+ rows.push(labels.last_turn+": "+date(health.lastCompletedTurnStartedAt));
+ rows.push(labels.last_read+": "+date(health.measuredAt));
+ summary(box,rows,labels.unknown);
+}
+async function refreshHealth(){try{const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
+  const s=await api("/api/status");renderHealth(s.health)}catch{
+  $("healthStatus").textContent=labels.unknown;
+}}
+setInterval(()=>{if(csrf)refreshHealth()},10000);
+async function connect(){
+ try{
+  const session=await api("/api/session");adoptIdentity(session.identity,session.csrf);
+  const data=await api("/api/config");snapshot=data.config;revisions=data.revisions;
+  const s=await api("/api/status");renderHealth(s.health);$("version").textContent=s.version;
+  $("sessions").textContent=s.sessions;$("queued").textContent=s.queuedReviews;
+  $("undelivered").textContent=s.undelivered;$("usage").textContent=s.usage.totalTokens;
+  summary($("channelStatus"),s.channels.map(c=>c.channel+""+String.fromCodePoint(183)+""+c.sessions),labels.no_activity);
+  summary($("turnStatus"),Object.entries(s.turns).map(([k,v])=>k+""+String.fromCodePoint(183)+""+v),labels.no_turns);
+  await loadAccount();loadIntegrations().catch(()=>{});
+  navigate("overview");
+ }catch(e){notice(labels.connection_error+": "+e.message)}
+}
+function summary(el,rows,empty){el.replaceChildren();if(!rows.length){el.textContent=empty;return}
+ for(const text of rows){const p=document.createElement("p");p.textContent=text;el.append(p)}}
+async function loadStorage(){
+ const data=await api("/api/storage"),box=$("storageStats");
+ summary(box,[[labels.database,data.database],[labels.config_file,data.config],[labels.credentials_file,data.credentials]]
+ .map(([name,file])=>name+""+String.fromCodePoint(183)+""+file.path+""+String.fromCodePoint(183)+""+file.bytes+" B"),"");
+}
+async function loadMemories(){
+ const data=await api("/api/memories?q="+encodeURIComponent($("memorySearch").value)),box=$("memoryList");
+ box.replaceChildren();if(!data.memories.length){box.textContent=labels.no_memories;return}
+ for(const item of data.memories){
+  const p=document.createElement("p");p.textContent=(item.channel||"")+""+String.fromCodePoint(183)+""+item.text;
+  const b=document.createElement("button");b.textContent=labels.delete;b.onclick=async()=>{
+   if(confirm(labels.delete))try{await api("/api/memories",{method:"DELETE",body:JSON.stringify({session:item.session,callId:item.callId})});await loadMemories()}catch(e){notice(e.message)}
+  };box.append(p,b);
+ }
+}
+$("memorySearch").oninput=()=>loadMemories().catch(e=>notice(e.message));
+$("clearMemories").onclick=async()=>{if(confirm(labels.clear_memories))try{
+ await api("/api/memories",{method:"DELETE",body:JSON.stringify({all:true})});await loadMemories()
+}catch(e){notice(e.message)}};
+
+async function loadAccount(){
+ account=await api("/api/account");
+ const el=$("accountStatus");
+ if(account.connected){
+  el.textContent=labels.account_connected+(account.email?""+String.fromCodePoint(183)+""+account.email:"")+(account.tier?""+String.fromCodePoint(183)+""+account.tier:"");
+  $("accountLogin").hidden=true;$("accountDisconnect").hidden=false;
+ }else{
+  el.textContent=labels.not_connected;
+  $("accountLogin").hidden=false;$("accountDisconnect").hidden=true;
+ }
+ return account;
+}
+$("accountConnect").onclick=async()=>{
+ try{
+  account=await api("/api/account/login",{method:"POST",body:JSON.stringify({
+   email:$("accountEmail").value,password:$("accountPassword").value})});
+  adoptIdentity(account.identity,account.csrf);
+  $("accountPassword").value="";await loadAccount();navigate("integrationsPage");loadIntegrations();
+ }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
+};
+$("accountSkip").onclick=()=>navigate("overview");
+$("accountDisconnect").onclick=async()=>{
+ try{await api("/api/account/logout",{method:"POST"});await loadAccount()}
+ catch(e){$("message").textContent=labels.connection_error+": "+e.message}
+};
+function renderIntegrations(){
+ const q=$("integrationSearch").value.toLocaleLowerCase().trim();
+ const box=$("integrationList");box.replaceChildren();
+ for(const item of integrations){
+  if(q&&!(item.name+" "+item.id).toLocaleLowerCase().includes(q))continue;
+  const card=document.createElement("div");card.className="card";
+  const title=document.createElement("h2");title.textContent=item.name+""+String.fromCodePoint(183)+""+
+   (item.credentialExpired?labels.expired_credential:item.connected?labels.configured_credential:labels.not_connected);card.append(title);
+  const desc=document.createElement("p");desc.className="muted";desc.textContent=item.description;card.append(desc);
+  if(item.kind!=="apikey"){
+   const oauth=document.createElement("button");oauth.type="button";oauth.className="action";
+   oauth.textContent=item.oauthConfigured?labels.connect_oauth:labels.oauth_unavailable;
+   oauth.disabled=!item.oauthConfigured||item.oauthConnected;
+   oauth.onclick=async()=>{
+    const popup=window.open("","_blank");if(popup)popup.opener=null;
+    try{
+     const started=await api("/api/integrations/"+item.id+"/oauth/start",{method:"POST"});
+     if(popup)popup.location.href=started.authorizationUrl;
+     for(let i=0;i<150;i++){
+      await new Promise(r=>setTimeout(r,2000));
+      const st=await api("/api/integrations/"+item.id+"/oauth/status/"+started.state);
+      if(st.status==="connected"){await loadIntegrations();return}
+      if(st.status!=="pending")throw new Error(st.status);
+     }
+    }catch(e){popup?.close();$("message").textContent=labels.connection_error+": "+e.message}
+   };
+   card.append(oauth);
+  }
+  const key=document.createElement("input");key.type="password";
+  key.placeholder=labels.api_key;key.autocomplete="off";key.style.marginTop="10px";card.append(key);
+  const save=document.createElement("button");save.type="button";save.className="menu-item";
+  save.style.width="auto";save.textContent=labels.save_key;
+  save.onclick=async()=>{
+   try{await api("/api/integrations/"+item.id+"/key",{method:"POST",
+    body:JSON.stringify({value:key.value})});key.value="";await loadIntegrations()}
+   catch(e){$("message").textContent=labels.save_error+": "+e.message}
+  };card.append(save);
+  if(item.connected){
+   const off=document.createElement("button");off.type="button";off.className="menu-item";
+   off.style.width="auto";off.textContent=labels.disconnect;
+   off.onclick=async()=>{if(!confirm(labels.disconnect))return;await api("/api/integrations/"+item.id,{method:"DELETE"});loadIntegrations()};
+   card.append(off);
+  }
+  box.append(card);
+ }
+}
+async function loadIntegrations(){
+ const data=await api("/api/integrations");integrations=data.integrations;renderIntegrations();
+}
+$("integrationSearch").oninput=renderIntegrations;
+
+renderMore();applyTheme();navigate("overview");
+let initialLocale=null;try{initialLocale=localStorage.getItem("vectora-panel-locale")}catch{}
+if(initialLocale&&initialLocale!==document.documentElement.lang)changeLocale(initialLocale,false);
+connect();
+`;

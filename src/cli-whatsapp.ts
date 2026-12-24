@@ -1,3 +1,4 @@
+import { reportChannelHealth } from "./panel-health.js";
 import { chmodSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -99,6 +100,7 @@ export async function runCliWhatsApp(
   const baileys = await (deps.loadBaileys ?? loadBaileys)();
   const { binding } = await loadHostEngine(env);
   const store = new SessionStore(resolve(config.VECTORA_BOT_DB_PATH));
+  const health = reportChannelHealth(store, "whatsapp", () => binding.runContractVersion() === 1);
   const channel = new WhatsAppChannel({
     store,
     operator: config.VECTORA_BOT_OPERATOR,
@@ -164,6 +166,7 @@ export async function runCliWhatsApp(
         syncFullHistory: false,
         ...(version?.version ? { version: version.version } : {}),
       });
+      health.connection("reconnecting");
       channel.bind(socket);
       socket.ev.on("creds.update", () => { void saveCreds(); });
       let pairingRequested = false;
@@ -174,11 +177,13 @@ export async function runCliWhatsApp(
             log(update.qr);
           }
           if (update.connection === "open") {
+            health.connection("connected");
             backoffMs = 1000;
             log(`Vectora Bot no WhatsApp como ${socket.user?.id ?? "operador"}. Ctrl+C para encerrar.`);
             channel.dispatchPending();
           }
           if (update.connection === "close") {
+            health.connection("disconnected");
             const status = disconnectStatus(update.lastDisconnect?.error);
             resolveClose({ loggedOut: status === (baileys.DisconnectReason?.loggedOut ?? 401) });
           }
@@ -216,6 +221,7 @@ export async function runCliWhatsApp(
       process.removeListener("SIGINT", stop);
       process.removeListener("SIGTERM", stop);
     }
+    health.stop();
     store.close();
   }
 }

@@ -1,10 +1,12 @@
 // Painel de controle local: configuração e monitoramento, nunca chat.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadBotConfig, migrateBotConfig, saveBotConfig } from "./bot-config.js";
+import { readPanelHealth } from "./panel-health.js";
+import { loadBotConfig } from "./bot-config.js";
+import { applyConfigPatch, ConfigConflict, revisions, type ConfigPatch } from "./config-revision.js";
 import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
 import { panelLocale, renderPanel } from "./panel-ui.js";
@@ -21,10 +23,13 @@ export interface PanelOptions {
   /** Endereço privado explicitamente autorizado para sessão do painel. */
   trustedPrivateHost?: string;
   credentialsPath?: string;
+  oauthPath?: string;
+  oauthPollMs?: number;
   fetch?: typeof fetch;
   now?: () => number;
 }
-interface Session { csrf: string; expires: number; account?: string; bearer?: boolean }
+interface Session { csrf: string; expires: number; identity: string; account?: string; bearer?: boolean }
+interface OAuthJob { provider: string; status: string; expires: number; owner: string; verifier: string }
 const KNOWN_CHANNELS = new Set(["telegram", "slack", "discord", "whatsapp"]);
 const MAX_PANEL_SESSIONS = 32;
 
@@ -34,12 +39,16 @@ const equal = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 export class ControlPanel {
   readonly server: Server;
   private readonly sessions = new Map<string, Session>();
-  private readonly oauthJobs = new Map<string, { provider: string; status: string; expires: number }>();
+  private readonly oauthJobs = new Map<string, OAuthJob>();
+  private closed = false;
+  private readonly operatorIdentity: string;
   private providersCache: { at: number; providers: Set<string> } | undefined;
   private readonly now: () => number;
   constructor(private readonly options: PanelOptions) {
     if (options.token.length < 16) throw new Error("Token do painel precisa de ao menos 16 caracteres");
     this.now = options.now ?? Date.now;
+    this.operatorIdentity = this.loadOperatorIdentity();
+    this.loadOAuthJobs();
     this.server = createServer((request, response) => {
       void this.handle(request, response).catch(() => {
         // Nunca vazar message interna (paths, SQL, segredos) ao cliente.
@@ -60,6 +69,7 @@ export class ControlPanel {
     });
   }
   close(): Promise<void> {
+    this.closed = true;
     return new Promise((resolveClose) => this.server.close(() => resolveClose()));
   }
 
@@ -105,7 +115,8 @@ export class ControlPanel {
   private authorized(request: IncomingMessage): Session | undefined {
     const bearer = /^Bearer\s+(.+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (bearer && equal(bearer, this.options.token))
-      return { csrf: "", expires: this.now() + 1000, bearer: true };
+      return { csrf: "", expires: this.now() + 1000, bearer: true,
+        identity: "bearer:" + createHash("sha256").update(bearer).digest("hex") };
     return this.session(request);
   }
   private csrfOk(request: IncomingMessage, session: Session): boolean {
@@ -137,6 +148,7 @@ export class ControlPanel {
       }));
     return {
       version: VERSION,
+      health: readPanelHealth(this.options.store, this.now()),
       mode: this.options.servicesUrl ? "services-configured" : "self-hosted",
       sessions: identities.length,
       turns: Object.fromEntries(turns.map((row) => [row.status, Number(row.n)])),
@@ -198,20 +210,81 @@ export class ControlPanel {
       const envConnected = Boolean(process.env[def.envVar]?.trim() || process.env[oauthVar]?.trim());
       return { id: def.id, name: def.name, kind: def.kind, description: def.description,
         docsUrl: def.docsUrl, parent: def.parent ?? null,
-        connected: Boolean(oauth || manual || envConnected),
+        connected: Boolean((oauth && (!oauth.expiresAt || oauth.expiresAt > this.now())) || manual || envConnected),
+        credentialExpired: Boolean(oauth?.expiresAt && oauth.expiresAt <= this.now()),
         oauthConnected: oauth?.source === "oauth",
         oauthConfigured: providers.has(def.parent ?? def.id) };
     }) };
   }
-  private pollOAuth(provider: string, state: string, verifier: string): void {
-    const job = { provider, status: "pending", expires: this.now() + 300_000 };
-    this.oauthJobs.set(state, job);
+  private identityFile(): string {
+    return join(dirname(resolve(this.options.credentialsPath ??
+      join(dirname(resolve(this.options.configPath)), "vectora-bot-credentials.json"))),
+      "vectora-bot-panel-identity.json");
+  }
+  /** Identidade local estável do operador, persistida com 0600: sobrevive a
+   * reinício sem expor token nem CSRF. Conta conectada entra no vínculo. */
+  private loadOperatorIdentity(): string {
+    const path = this.identityFile();
+    try {
+      const parsed = JSON.parse(readFileSync(path, "utf8")) as { identity?: unknown };
+      if (typeof parsed.identity === "string" && parsed.identity.length >= 32) return parsed.identity;
+    } catch { /* primeiro uso */ }
+    const identity = "operator:" + randomBytes(32).toString("base64url");
+    try {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, JSON.stringify({ identity }), { mode: 0o600 });
+    } catch { /* identidade só nesta execução */ }
+    return identity;
+  }
+  private sessionIdentity(account?: string): string {
+    return account
+      ? this.operatorIdentity + ":account:" + createHash("sha256").update(account).digest("hex")
+      : this.operatorIdentity;
+  }
+  private oauthFile(): string {
+    return this.options.oauthPath ?? join(dirname(resolve(
+      this.options.credentialsPath ?? join(dirname(resolve(this.options.configPath)),
+        "vectora-bot-credentials.json"))), "vectora-bot-oauth.json");
+  }
+  private persistOAuthJobs(): void {
+    const path = this.oauthFile();
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const temporary = path + ".tmp-" + randomBytes(6).toString("hex");
+    try {
+      writeFileSync(temporary, JSON.stringify(Object.fromEntries(this.oauthJobs)), { mode: 0o600, flag: "wx" });
+      renameSync(temporary, path);
+    } finally { rmSync(temporary, { force: true }); }
+  }
+  private loadOAuthJobs(): void {
+    try {
+      const parsed = JSON.parse(readFileSync(this.oauthFile(), "utf8")) as Record<string, OAuthJob>;
+      for (const [state, job] of Object.entries(parsed)) {
+        if (!job || typeof job.provider !== "string" || typeof job.owner !== "string" ||
+            typeof job.verifier !== "string" || typeof job.expires !== "number") continue;
+        if (job.status === "pending" && job.expires <= this.now()) job.status = "expired";
+        this.oauthJobs.set(state, job);
+      }
+    } catch { /* primeiro uso ou arquivo ilegível: nenhum fluxo recuperável */ }
+    for (const [state, job] of this.oauthJobs)
+      if (job.status === "pending") this.pollOAuth(state, job);
+  }
+  private setOAuthStatus(job: OAuthJob, status: string): void {
+    job.status = status;
+    try { this.persistOAuthJobs(); } catch { /* estado em memória continua válido */ }
+  }
+  private pollOAuth(state: string, job: OAuthJob): void {
     void (async () => {
-      while (this.now() < job.expires) {
+      while (!this.closed && this.now() < job.expires && job.status === "pending") {
         try {
-          const result = await this.services().brokerResult(provider, state, verifier);
+          const result = await this.services().brokerResult(job.provider, state, job.verifier);
+          if (job.status !== "pending" || this.closed) return;
+          const ownerAlive = job.owner.startsWith("bearer:") ||
+            [...this.sessions.values()].some(s => s.identity === job.owner && s.expires > this.now());
+          // Após reinício não há sessão em memória: o vínculo é a identidade
+          // persistida, validada de novo quando o dono consulta o status.
+          if (!ownerAlive && this.sessions.size > 0) { this.setOAuthStatus(job, "cancelled"); return; }
           if (result) {
-            const def = integrationById.get(provider)!;
+            const def = integrationById.get(job.provider)!;
             this.vault().update((vault) => {
               vault.credentials[oauthTokenVariable(def)] = {
                 value: result.token, source: "oauth",
@@ -219,12 +292,12 @@ export class ControlPanel {
                 ...(result.expiresIn ? { expiresAt: this.now() + result.expiresIn * 1000 } : {}),
               };
             });
-            job.status = "connected"; return;
+            this.setOAuthStatus(job, "connected"); return;
           }
-        } catch { job.status = "error"; return; }
-        await new Promise((resolveWait) => setTimeout(resolveWait, 2000));
+        } catch { if (!this.closed) this.setOAuthStatus(job, "error"); return; }
+        await new Promise((resolveWait) => setTimeout(resolveWait, this.options.oauthPollMs ?? 2000));
       }
-      job.status = "expired";
+      if (job.status === "pending" && !this.closed) this.setOAuthStatus(job, "expired");
     })();
   }
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -261,7 +334,7 @@ export class ControlPanel {
           (origin && origin !== `http://${host}`))
         return this.json(response, 403, { error: "origem inválida" });
       const existing = this.session(request);
-      if (existing) return this.json(response, 200, { csrf: existing.csrf });
+      if (existing) return this.json(response, 200, { csrf: existing.csrf, identity: existing.identity });
       for (const [id, entry] of this.sessions)
         if (entry.expires <= this.now()) this.sessions.delete(id);
       while (this.sessions.size >= MAX_PANEL_SESSIONS) {
@@ -271,10 +344,12 @@ export class ControlPanel {
       }
       const id = randomBytes(32).toString("base64url");
       const csrf = randomBytes(32).toString("base64url");
-      this.sessions.set(id, { csrf, expires: this.now() + 8 * 60 * 60_000 });
+      const account = this.vault().load().account?.email;
+      const identity = this.sessionIdentity(account);
+      this.sessions.set(id, { csrf, identity, ...(account ? { account } : {}), expires: this.now() + 8 * 60 * 60_000 });
       response.setHeader("Set-Cookie",
         `vectora_panel=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800`);
-      return this.json(response, 200, { csrf });
+      return this.json(response, 200, { csrf, identity });
     }
     const session = this.authorized(request);
     if (!session) return this.json(response, 401, { error: "não autorizado" });
@@ -290,15 +365,21 @@ export class ControlPanel {
       return this.json(response, 200, this.status());
     }
     if (request.method === "GET" && url.pathname === "/api/config") {
-      return this.json(response, 200, loadBotConfig(this.options.configPath));
+      const config = loadBotConfig(this.options.configPath);
+      return this.json(response, 200, { config, revisions: revisions(config) });
     }
-    if (request.method === "PUT" && url.pathname === "/api/config") {
+    if (request.method === "PATCH" && url.pathname === "/api/config") {
       if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
-      const config = migrateBotConfig(await this.body(request));
-      const saved = saveBotConfig(this.options.configPath, config);
-      return this.json(response, 200, { ...saved,
-        notice: "Configuração salva. Serve e canais recarregam em até 1 minuto; " +
-          "habilitar/desabilitar canal exige reiniciar o comando do canal." });
+      try {
+        const config = applyConfigPatch(this.options.configPath, await this.body(request) as ConfigPatch);
+        return this.json(response, 200, { config, revisions: revisions(config) });
+      } catch (error) {
+        if (error instanceof ConfigConflict) return this.json(response, 409, {
+          error: "config_conflict", config: error.current, revisions: revisions(error.current),
+          conflicts: error.conflicts,
+        });
+        return this.json(response, 422, { error: "config_invalid" });
+      }
     }
 
     if (request.method === "GET" && url.pathname === "/api/storage") {
@@ -345,7 +426,10 @@ export class ControlPanel {
         this.vault().update((vault) => { vault.account = { email, token: login.token,
           ...(login.tier ? { tier: login.tier } : {}),
           ...(login.status ? { status: login.status } : {}) }; });
-        return this.json(response, 200, this.accountStatus());
+        session.account = email;
+        session.identity = this.sessionIdentity(email);
+        return this.json(response, 200, { ...(this.accountStatus() as object),
+          csrf: session.csrf, identity: session.identity });
       } catch (error) {
         if (error instanceof ServicesError)
           return this.json(response, error.status, { error: error.message });
@@ -355,11 +439,14 @@ export class ControlPanel {
     if (request.method === "POST" && url.pathname === "/api/account/logout") {
       if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
       this.vault().update((vault) => { delete vault.account; });
-      return this.json(response, 200, this.accountStatus());
+      delete session.account;
+      session.identity = this.sessionIdentity();
+      return this.json(response, 200, { ...(this.accountStatus() as object),
+        csrf: session.csrf, identity: session.identity });
     }
     if (request.method === "GET" && url.pathname === "/api/integrations")
       return this.json(response, 200, await this.integrationsStatus());
-    const integrationMatch = /^\/api\/integrations\/([a-z0-9-]+)(?:\/(key|oauth\/start|oauth\/status\/([A-Za-z0-9_-]+)))?$/
+    const integrationMatch = /^\/api\/integrations\/([a-z0-9-]+)(?:\/(key|oauth\/start|oauth\/status\/([A-Za-z0-9_-]+)|oauth\/cancel\/([A-Za-z0-9_-]+)))?$/
       .exec(url.pathname);
     if (integrationMatch) {
       const def = integrationById.get(integrationMatch[1]!);
@@ -390,7 +477,11 @@ export class ControlPanel {
           return this.json(response, 422, { error: "integração sem OAuth" });
         try {
           const started = await this.services().brokerStart(def.parent ?? def.id);
-          this.pollOAuth(def.parent ?? def.id, started.state, started.verifier);
+          const job: OAuthJob = { provider: def.parent ?? def.id, status: "pending",
+            expires: this.now() + 300_000, owner: session.identity, verifier: started.verifier };
+          this.oauthJobs.set(started.state, job);
+          this.persistOAuthJobs();
+          this.pollOAuth(started.state, job);
           return this.json(response, 200,
             { state: started.state, authorizationUrl: started.authorizationUrl });
         } catch (error) {
@@ -399,9 +490,17 @@ export class ControlPanel {
           throw error;
         }
       }
+      if (request.method === "POST" && action?.startsWith("oauth/cancel/")) {
+        if (!this.csrfOk(request, session)) return this.json(response, 403, { error: "CSRF inválido" });
+        const job = this.oauthJobs.get(integrationMatch[4]!);
+        if (!job || job.owner !== session.identity ||
+            job.provider !== (def.parent ?? def.id)) return this.json(response, 404, { error: "fluxo não encontrado" });
+        if (job.status === "pending") this.setOAuthStatus(job, "cancelled");
+        return this.json(response, 200, { status: job.status });
+      }
       if (request.method === "GET" && action?.startsWith("oauth/status/")) {
         const job = this.oauthJobs.get(integrationMatch[3]!);
-        if (!job || job.provider !== (def.parent ?? def.id))
+        if (!job || job.owner !== session.identity || job.provider !== (def.parent ?? def.id))
           return this.json(response, 404, { error: "conexão OAuth não encontrada" });
         return this.json(response, 200, { status: job.status });
       }

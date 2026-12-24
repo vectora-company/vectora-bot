@@ -1,3 +1,4 @@
+import { PANEL_CLIENT } from "./panel-client.js";
 import { m } from "./paraglide/messages.js";
 import { baseLocale, locales, type Locale } from "./paraglide/runtime.js";
 
@@ -81,6 +82,45 @@ dialog::backdrop{background:#0008}
 #searchResults button{background:transparent;border:0;color:var(--text);text-align:left;padding:8px;border-radius:6px}
 #searchResults button:hover,#searchResults button:focus{background:var(--hover)}
 @media(max-width:720px){.shell{grid-template-columns:1fr}aside{height:auto;position:static;padding:12px;gap:8px}nav{display:flex;flex-wrap:wrap}nav button{width:auto}.group{display:none}.sidefoot{margin-top:0}.instance-menu{bottom:auto;top:100%;width:min(240px,90vw)}.workspace{margin:0 8px 8px}main{padding:20px 14px}form .card>label,#channels>label{grid-template-columns:1fr;gap:6px}}
+
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.mobile-top,.bottom-nav,.save-bar,#morePage{display:none}
+#morePage:not([hidden]){display:block}
+.workspace{overflow:visible}
+main{overflow-wrap:anywhere}
+nav button[aria-current="page"]{box-shadow:inset 2px 0 var(--accent)}
+.save-bar:not([hidden]){display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);padding:10px;position:fixed;bottom:12px;right:16px;z-index:6;border-radius:10px}
+.save-bar button,.mobile-top button{min-height:44px;min-width:44px}
+#pendingLabel{flex:1}
+@media(min-width:769px) and (max-width:1023px){
+ .shell{grid-template-columns:70px minmax(0,1fr)}
+ aside{padding:12px 8px}.brand{font-size:0}.brand img{width:30px}
+ aside .group,aside .search kbd,aside .sidefoot small,aside .chevron{display:none}
+ aside nav button,aside .search{font-size:0;justify-content:center;min-height:44px}
+ aside nav button svg,aside .search svg{width:20px;height:20px}
+ .sidefoot{padding:4px}.instance-menu{left:0}aside nav .nav-icon{font-size:20px}
+}
+@media(max-width:768px){
+ .shell{display:block;min-height:100dvh}
+ .shell>aside{display:none}
+ .mobile-top{display:flex;position:sticky;top:0;z-index:5;align-items:center;gap:8px;background:var(--side);padding:env(safe-area-inset-top) 12px 0;border-bottom:1px solid var(--line)}
+ .mobile-brand{flex:1;font-weight:600}.mobile-top button,.bottom-nav button,.save-bar button{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px}
+ .workspace{margin:0;border:0;border-radius:0;min-height:calc(100dvh - 60px)}
+ main{padding:16px 12px calc(90px + env(safe-area-inset-bottom))}
+ .bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;bottom:0;left:0;right:0;z-index:7;background:var(--side);border-top:1px solid var(--line);padding:4px 4px env(safe-area-inset-bottom)}
+ .bottom-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:52px;border:0;background:transparent;font-size:17px}
+ .bottom-nav span{font-size:11px;overflow-wrap:anywhere}
+ .bottom-nav button[aria-current="page"]{color:var(--accent);box-shadow:none}
+ .save-bar:not([hidden]){bottom:calc(64px + env(safe-area-inset-bottom));left:8px;right:8px}
+ body:has(.save-bar:not([hidden])) main{padding-bottom:170px}
+ .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .metric{padding:10px}.metric strong{font-size:19px}
+ form .card>label,#channels>label{grid-template-columns:1fr;gap:6px}
+ input,textarea,select{min-height:44px;font-size:16px}
+ html{scroll-padding-top:68px;scroll-padding-bottom:160px}
+ .tabs,.search kbd{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important}}
 </style></head><body>
 <div class="shell">
 <aside aria-label="${t("navigation")}">
@@ -111,6 +151,7 @@ dialog::backdrop{background:#0008}
 <div class="theme-row">${t("theme")}<div class="theme-options" role="group" aria-label="${t("theme")}">
 <button type="button" data-theme-choice="light" title="${t("light")}">☼</button>
 <button type="button" data-theme-choice="dark" title="${t("dark")}">☾</button>
+<button type="button" data-theme-choice="system" title="${t("system")}">▣</button>
 </div></div>
 <hr class="menu-divider">
 <button class="menu-item" id="preferences">⚙ &nbsp; ${t("preferences")}</button>
@@ -124,15 +165,9 @@ dialog::backdrop{background:#0008}
 </button></div>
 </aside>
 <div class="workspace">
-<div class="tabs" role="tablist" aria-label="${t("panel_area")}">
-<button class="tab" data-tab="overview" role="tab" aria-selected="true">${t("overview")}</button>
-<button class="tab" data-tab="settings" role="tab" aria-selected="false">${t("settings")}</button>
-<select id="locale" aria-label="${t("language")}" style="width:auto;margin-left:auto">
-<option value="pt" ${locale === "pt" ? "selected" : ""}>Português</option>
-<option value="en" ${locale === "en" ? "selected" : ""}>English</option>
-<option value="es" ${locale === "es" ? "selected" : ""}>Español</option></select>
-</div>
+<div class="mobile-top"><span class="mobile-brand">Vectora Bot</span><button id="mobileSearch" type="button">⌕ <span class="sr-only">${t("search")}</span></button><button data-page="accountPage" type="button" aria-label="${t("account")}">VB</button></div>
 <main>
+<section id="morePage" hidden></section>
 <header><h1 id="title">${t("overview")}</h1><p id="subtitle">${t("overview_desc")}</p></header>
 <section data-view="overview">
 <div class="metrics">
@@ -141,6 +176,7 @@ dialog::backdrop{background:#0008}
 <div class="metric"><span>${t("deliveries")}</span><strong id="undelivered">—</strong></div>
 <div class="metric"><span>${t("tokens")}</span><strong id="usage">—</strong></div>
 </div>
+<div class="card"><h2>${t("health")}</h2><div id="healthStatus" aria-live="polite"></div></div>
 <div class="card"><h2>${t("channel_activity")}</h2><div id="channelStatus" class="muted">${t("loading")}</div></div>
 <div class="card"><h2>${t("turns")}</h2><div id="turnStatus" class="muted">${t("loading")}</div></div>
 </section>
@@ -148,7 +184,7 @@ dialog::backdrop{background:#0008}
 <section class="card" data-view="persona" hidden><h2>${t("persona")}</h2>
 <label>${t("name")} <input id="personaName"></label>
 <label>${t("instructions")} <textarea id="personaInstructions" rows="7"></textarea></label>
-<label>${t("language")} <input id="language"></label></section>
+</section>
 <section class="card" data-view="provider" hidden><h2>${t("models")}</h2>
 <label>${t("provider_url")} <input id="providerBaseUrl" placeholder="https://api.openai.com/v1"></label>
 <label>${t("model")} <input id="providerModel"></label>
@@ -162,30 +198,23 @@ dialog::backdrop{background:#0008}
 <p class="muted">${t("repo_overrides_desc")}</p>
 <div id="repoOverrides"></div></section>
 <section class="card" data-view="generalPage" hidden><h2>${t("general")}</h2>
-<label>${t("appearance")} · ${t("theme")} <select id="themeSelect"><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select></label>
-<label>${t("timezone")} <input id="timezone"></label>
-<label>${t("language")} <input id="generalLanguage"></label></section>
+<label>${t("appearance")} · ${t("theme")} <select id="themeSelect"><option value="system">${t("system")}</option><option value="dark">${t("dark")}</option><option value="light">${t("light")}</option></select></label>
+<label>${t("language")} <select id="locale"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label></section>
 <section class="card" data-view="userPage" hidden><h2>${t("user")}</h2>
-<label>${t("operator_name")} <input id="operatorName"></label>
-<label>${t("approval_users")} <textarea id="approvalUsers" rows="4"></textarea></label></section>
+<p class="muted">${t("operator_readonly")}</p></section>
 <section class="card" data-view="providersPage" hidden><h2>${t("providers")}</h2>
 <label>${t("profiles")} <textarea id="providerProfiles" rows="6"></textarea></label>
-<label>${t("fallback")} <input id="providerFallback"></label>
-<p class="muted">llama.cpp · Ollama · Docker Model Runner · Hugging Face · OpenRouter · 9router</p></section>
-<section class="card" data-view="storagePage" hidden><h2>${t("storage")}</h2>
-<label>${t("retention_days")} <input id="storageRetention" type="number" min="1"></label>
-<p class="muted">${t("backup_cli")}</p><div id="storageStats" class="muted">${t("loading")}</div></section>
+<label>${t("fallback")} <textarea id="providerFallback" rows="3"></textarea></label></section>
+<section class="card" data-view="storagePage" hidden><h2>${t("storage")}</h2><div id="storageStats" class="muted"></div></section>
 <section class="card" data-view="memoriesPage" hidden><h2>${t("memories")}</h2>
-<label>${t("memory_enabled")} <input id="memoryEnabled" type="checkbox"></label>
-<label>${t("retention_days")} <input id="memoryRetention" type="number" min="1"></label>
 <label>${t("search_memory")} <input id="memorySearch"></label>
-<div id="memoryList" class="muted" style="padding:12px 16px"></div>
-<p style="padding:0 16px 12px"><button class="menu-item" id="clearMemories" type="button">${t("clear_memories")}</button></p></section>
+<div id="memoryList" class="muted"></div><button id="clearMemories" type="button">${t("clear_memories")}</button></section>
 <section class="card" data-view="policy" hidden><h2>${t("policy")}</h2>
+<label>${t("language")} <input id="language"></label>
 <label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
 <label>${t("daily_tokens")} <input id="tokensPerDay" type="number" min="1" placeholder="${t("unlimited")}"></label>
 <label>${t("user_tokens")} <input id="tokensPerDayPerUser" type="number" min="1"></label></section>
-<button class="action" id="save" type="submit" hidden>${t("save")}</button>
+
 </form>
 <section data-view="accountPage" hidden><div class="card"><h2>${t("account")}</h2>
 <p class="muted" id="accountStatus">${t("loading")}</p>
@@ -200,286 +229,22 @@ dialog::backdrop{background:#0008}
 <section data-view="integrationsPage" hidden>
 <input id="integrationSearch" placeholder="${t("integration_search")}" aria-label="${t("integration_search")}" style="margin-bottom:12px">
 <div id="integrationList"></div></section>
-<p id="message" role="status"></p>
+<p id="message" role="status" aria-live="polite"></p>
 </main></div></div>
+<nav class="bottom-nav" aria-label="${t("navigation")}">
+<button data-page="overview">⌂ <span>${t("overview")}</span></button>
+<button data-page="channelsPage">▤ <span>${t("channels")}</span></button>
+<button data-page="integrationsPage">◇ <span>${t("integrations")}</span></button>
+<button data-page="morePage">••• <span>${t("more")}</span></button></nav>
+<div class="save-bar" id="saveBar" hidden><span id="pendingLabel"></span>
+<button type="button" id="discard">${t("discard")}</button><button type="button" class="action" id="save">${t("save")}</button></div>
+
 <div id="locked" hidden role="dialog" aria-modal="true" class="lock-screen"><div class="card">
 <p>${t("signed_out")}</p><button class="action" id="reconnect">${t("reconnect")}</button></div></div>
 <dialog id="searchDialog"><input id="searchInput" placeholder="${t("search_page")}" aria-label="${t("search_page")}"><div id="searchResults"></div></dialog>
 <script>
-const labels=${encodedLabels};
-let csrf="", config=null, page="overview", repoDraft={}, previousNames=new Set();
-const $=id=>document.getElementById(id);
-const pages={
- overview:[labels.overview,labels.overview_desc],
- persona:[labels.persona,labels.persona_desc],
- provider:[labels.models,labels.models_desc],
- channelsPage:[labels.channels,labels.channels_desc],
- repositoriesPage:[labels.repositories,labels.repositories_desc],
- policy:[labels.policy,labels.policy_desc],
- accountPage:[labels.account,labels.account_desc],
- integrationsPage:[labels.integrations,labels.integrations_desc],
- generalPage:[labels.general,labels.general_desc], userPage:[labels.user,labels.user_desc],
- providersPage:[labels.providers,labels.providers_desc], storagePage:[labels.storage,labels.storage_desc],
- memoriesPage:[labels.memories,labels.memories_desc]
-};
-function navigate(next){
- if(!pages[next])return;
- page=next;$("title").textContent=pages[next][0];$("subtitle").textContent=pages[next][1];
- document.querySelectorAll("[data-view]").forEach(el=>el.hidden=el.dataset.view!==next);
- document.querySelectorAll("[data-page]").forEach(el=>{
-  if(el.dataset.page===next)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");
- });
- document.querySelectorAll("[data-tab]").forEach(el=>el.setAttribute("aria-selected",String(el.dataset.tab===(next==="overview"?"overview":"settings"))));
- $("save").hidden=["overview","accountPage","integrationsPage"].includes(next);$("message").textContent="";
- if(next==="storagePage")loadStorage().catch(()=>{});
- if(next==="memoriesPage")loadMemories().catch(()=>{});
-}
-document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>navigate(el.dataset.page));
-document.querySelectorAll("[data-tab]").forEach(el=>el.onclick=()=>navigate(el.dataset.tab==="overview"?"overview":"persona"));
-$("locale").onchange=()=>{const url=new URL(location.href);url.searchParams.set("lang",$("locale").value);location.href=url.toString()};
-const menu=$("instanceMenu"), toggle=$("instanceToggle");
-function closeMenu(){menu.hidden=true;toggle.setAttribute("aria-expanded","false")}
-toggle.onclick=()=>{menu.hidden=!menu.hidden;toggle.setAttribute("aria-expanded",String(!menu.hidden))};
-document.addEventListener("click",e=>{if(!menu.contains(e.target)&&!toggle.contains(e.target))closeMenu()});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
-const media=matchMedia("(prefers-color-scheme: light)");
-let theme="dark";
-try{theme=localStorage.getItem("vectora-panel-theme")||"dark"}catch{}
-function applyTheme(){
- if(!["light","dark"].includes(theme))theme="dark";
- document.documentElement.dataset.theme=theme;
- document.querySelectorAll("[data-theme-choice]").forEach(el=>el.setAttribute("aria-pressed",String(el.dataset.themeChoice===theme)));
-}
-document.querySelectorAll("[data-theme-choice]").forEach(el=>el.onclick=()=>{
- theme=el.dataset.themeChoice;try{localStorage.setItem("vectora-panel-theme",theme)}catch{}applyTheme();
-});
-applyTheme();
-$("preferences").onclick=()=>{closeMenu();navigate("generalPage")};
-$("signOut").onclick=async()=>{
- try{await api("/api/logout",{method:"POST"});csrf="";config=null;closeMenu();
-  $("locked").hidden=false;
- }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
-};
-$("reconnect").onclick=()=>{$("locked").hidden=true;connect()};
-const dialog=$("searchDialog");
-function searchPages(){
- const q=$("searchInput").value.toLocaleLowerCase("pt-BR").trim();
- $("searchResults").replaceChildren();
- for(const [key,[title]] of Object.entries(pages)){
-  if(!title.toLocaleLowerCase("pt-BR").includes(q))continue;
-  const button=document.createElement("button");button.textContent=title;
-  button.onclick=()=>{navigate(key);dialog.close()};$("searchResults").append(button);
- }
-}
-function openSearch(){ $("searchInput").value="";searchPages();dialog.showModal();$("searchInput").focus() }
-$("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
-document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(!dialog.open)openSearch()}});
-
-async function api(path,options={}){
- const r=await fetch(path,{...options,headers:{"Content-Type":"application/json","X-Vectora-CSRF":csrf,...(options.headers||{})}});
- const data=await r.json();if(!r.ok)throw new Error(data.error||r.status);return data;
-}
-function lines(value){return value.split("\\n").map(x=>x.trim()).filter(Boolean)}
-function fill(){
- $("personaName").value=config.persona.name;$("personaInstructions").value=config.persona.instructions;
- $("providerBaseUrl").value=config.provider.baseUrl||"";$("providerModel").value=config.provider.model||"";
- $("language").value=config.language;$("repositoriesMode").value=config.repositories.mode;
- $("repositories").value=config.repositories.names.join("\\n");$("rules").value=config.rules;
- $("tokensPerDay").value=config.budgets?.tokensPerDay||"";$("tokensPerDayPerUser").value=config.budgets?.tokensPerDayPerUser||"";
- $("themeSelect").value=config.preferences?.theme||"dark";theme=$("themeSelect").value;applyTheme();
- $("timezone").value=config.preferences?.timezone||"";$("generalLanguage").value=config.language;
- $("operatorName").value=config.user?.operatorName||"";$("approvalUsers").value=(config.user?.approvalUsers||[]).join("\\n");
- $("providerProfiles").value=(config.provider.profiles||[]).map(x=>[x.name,x.protocol,x.provider||"",x.baseUrl||"",x.model].join("|")).join("\\n");
- $("providerFallback").value=(config.provider.fallback||[]).join(", ");
- const media=x=>[x?.baseUrl||"",x?.model||"",x?.protocol||""].join("|");
- $("embeddings").value=media(config.embeddings);$("transcription").value=media(config.transcription);
- $("storageRetention").value=config.storage?.retentionDays||"";
- $("memoryEnabled").checked=config.memory?.enabled!==false;$("memoryRetention").value=config.memory?.retentionDays||"";
- repoDraft=structuredClone(config.repositoryOverrides||{});
- previousNames=new Set(config.repositories.names.map(x=>x.toLowerCase()));
- renderRepoOverrides();
- $("channels").replaceChildren();
- for(const [name,settings] of Object.entries(config.channels)){
-  const label=document.createElement("label"),check=document.createElement("input");
-  check.type="checkbox";check.checked=settings.enabled;check.dataset.channel=name;
-  label.append(check,document.createTextNode(name+" · "+(settings.enabled?labels.connected:labels.disabled)));$("channels").append(label);
-  const allowed=document.createElement("label"),area=document.createElement("textarea");
-  allowed.textContent=labels.allowed_users+" · "+name;area.rows=3;
-  area.dataset.allowed=name;area.value=settings.allowedUsers.join("\\n");allowed.append(area);$("channels").append(allowed);
- }
-}
-function renderRepoOverrides(){
- const box=$("repoOverrides");box.replaceChildren();
- const names=lines($("repositories").value).map(x=>x.toLowerCase());
- const repos=[...new Set([...names,...Object.keys(repoDraft)])].sort();
- let org="";
- for(const repo of repos){
-  const owner=repo.split("/")[0];
-  if(owner!==org){org=owner;const h=document.createElement("p");h.className="muted";h.style.padding="12px 16px 0";h.textContent=labels.organization+": "+owner;box.append(h)}
-  const override=repoDraft[repo]||{};
-  const langLabel=document.createElement("label"),lang=document.createElement("input");
-  langLabel.textContent=repo+" · "+labels.repo_language;lang.placeholder=labels.inherit_global+" ("+config.language+")";
-  lang.value=override.language||"";lang.dataset.repoLanguage=repo;langLabel.append(lang);box.append(langLabel);
-  const rulesLabel=document.createElement("label"),rules=document.createElement("textarea");
-  rulesLabel.textContent=repo+" · "+labels.repo_rules;rules.rows=3;rules.value=override.rules||"";
-  rules.dataset.repoRules=repo;rulesLabel.append(rules);box.append(rulesLabel);
-  const remove=document.createElement("button");remove.type="button";remove.className="menu-item";
-  remove.textContent=labels.clear_override;remove.onclick=()=>{delete repoDraft[repo];renderRepoOverrides()};box.append(remove);
-  function update(){
-   const language=lang.value.trim(),text=rules.value.trim();
-   if(language||text)repoDraft[repo]={...(language?{language}:{}),...(text?{rules:text}:{})};
-   else delete repoDraft[repo];
-  }
-  lang.oninput=update;rules.oninput=update;
- }
-}
-$("repositories").onchange=()=>{
- const names=new Set(lines($("repositories").value).map(x=>x.toLowerCase()));
- for(const old of previousNames)if(!names.has(old))delete repoDraft[old];
- previousNames=names;renderRepoOverrides();
-};
-function summary(el,rows,empty){
- el.replaceChildren();if(!rows.length){el.textContent=empty;return}
- for(const text of rows){const p=document.createElement("p");p.textContent=text;el.append(p)}
-}
-async function connect(){
- try{
-  const r=await api("/api/session");csrf=r.csrf;
-  const s=await api("/api/status");$("version").textContent=s.version;
-  $("sessions").textContent=s.sessions;$("queued").textContent=s.queuedReviews;
-  $("undelivered").textContent=s.undelivered;$("usage").textContent=s.usage.totalTokens;
-  summary($("channelStatus"),s.channels.map(c=>c.channel+" · "+c.sessions+" "+labels.session_unit+" · "+c.pendingApprovals+" "+labels.approval_unit),labels.no_activity);
-  summary($("turnStatus"),Object.entries(s.turns).map(([k,v])=>k+" · "+v),labels.no_turns);
-  config=await api("/api/config");fill();
-  const acct=await loadAccount();loadIntegrations().catch(()=>{});
-  if(!acct.connected)navigate("accountPage");
- }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
-}
-$("settings").onsubmit=async e=>{
- e.preventDefault();if(!config)return;
- try{
-  const next=structuredClone(config);
-  next.persona={name:$("personaName").value,instructions:$("personaInstructions").value};
-  next.provider={...next.provider,baseUrl:$("providerBaseUrl").value||undefined,model:$("providerModel").value||undefined};
-  next.language=$("language").value;next.repositories={mode:$("repositoriesMode").value,names:lines($("repositories").value)};
-  next.rules=$("rules").value;
- next.language=$("generalLanguage").value||next.language;
- next.preferences={theme:$("themeSelect").value,timezone:$("timezone").value};
- next.user={operatorName:$("operatorName").value,approvalUsers:lines($("approvalUsers").value)};
- next.memory={enabled:$("memoryEnabled").checked,retentionDays:Number($("memoryRetention").value)||undefined};
- next.storage={retentionDays:Number($("storageRetention").value)||undefined};
- next.provider.profiles=lines($("providerProfiles").value).map(line=>{const [name,protocol,provider,baseUrl,model]=line.split("|").map(x=>x.trim());
-  return {name,protocol:protocol||"open_ai_compatible",...(provider?{provider}:{}),...(baseUrl?{baseUrl}:{}),model}});
- next.provider.fallback=$("providerFallback").value.split(",").map(x=>x.trim()).filter(Boolean);
- const parseMedia=value=>{const [baseUrl,model,protocol]=value.split("|").map(x=>x.trim());
-  return {...(baseUrl?{baseUrl}:{}),...(model?{model}:{}),...(protocol?{protocol}:{})}};
- next.embeddings=parseMedia($("embeddings").value);next.transcription=parseMedia($("transcription").value);
-  next.repositoryOverrides=structuredClone(repoDraft);
-  next.budgets={tokensPerDay:Number($("tokensPerDay").value)||undefined,tokensPerDayPerUser:Number($("tokensPerDayPerUser").value)||undefined};
-  document.querySelectorAll("[data-channel]").forEach(el=>next.channels[el.dataset.channel].enabled=el.checked);
-  document.querySelectorAll("[data-allowed]").forEach(el=>next.channels[el.dataset.allowed].allowedUsers=lines(el.value));
-  const saved=await api("/api/config",{method:"PUT",body:JSON.stringify(next)});
-  config=saved;fill();$("message").textContent=labels.saved;
- }catch(e){$("message").textContent=labels.save_error+": "+e.message}
-};
-
-async function loadStorage(){
- const data=await api("/api/storage");const box=$("storageStats");box.replaceChildren();
- const rows=[[labels.database,data.database],[labels.config_file,data.config],[labels.credentials_file,data.credentials]];
- for(const [name,file] of rows){const p=document.createElement("p");p.textContent=name+" · "+file.path+" · "+file.bytes+" B";box.append(p)}
- const schema=document.createElement("p");schema.textContent=labels.schema+" "+data.schemaVersion;box.append(schema);
- for(const table of data.tables){const p=document.createElement("p");p.textContent=table.name+" · "+table.rows+" "+labels.rows;box.append(p)}
-}
-async function loadMemories(){
- const data=await api("/api/memories?q="+encodeURIComponent($("memorySearch").value));
- const box=$("memoryList");box.replaceChildren();
- if(!data.memories.length){box.textContent=labels.no_memories;return}
- for(const item of data.memories){
-  const row=document.createElement("p");row.textContent=(item.channel||"")+" · "+(item.user||"")+" · "+item.text;
-  const del=document.createElement("button");del.type="button";del.className="menu-item";del.style.width="auto";
-  del.textContent=labels.delete;del.onclick=async()=>{await api("/api/memories",{method:"DELETE",
-   body:JSON.stringify({session:item.session,callId:item.callId})});loadMemories()};
-  box.append(row,del);
- }
-}
-$("memorySearch").oninput=()=>loadMemories().catch(()=>{});
-$("clearMemories").onclick=async()=>{await api("/api/memories",{method:"DELETE",body:JSON.stringify({all:true})});loadMemories()};
-let account=null, integrations=[];
-async function loadAccount(){
- account=await api("/api/account");
- const el=$("accountStatus");
- if(account.connected){
-  el.textContent=labels.account_connected+(account.email?" · "+account.email:"")+(account.tier?" · "+account.tier:"");
-  $("accountLogin").hidden=true;$("accountDisconnect").hidden=false;
- }else{
-  el.textContent=labels.not_connected;
-  $("accountLogin").hidden=false;$("accountDisconnect").hidden=true;
- }
- return account;
-}
-$("accountConnect").onclick=async()=>{
- try{
-  account=await api("/api/account/login",{method:"POST",body:JSON.stringify({
-   email:$("accountEmail").value,password:$("accountPassword").value})});
-  $("accountPassword").value="";await loadAccount();navigate("integrationsPage");loadIntegrations();
- }catch(e){$("message").textContent=labels.connection_error+": "+e.message}
-};
-$("accountSkip").onclick=()=>navigate("overview");
-$("accountDisconnect").onclick=async()=>{
- try{await api("/api/account/logout",{method:"POST"});await loadAccount()}
- catch(e){$("message").textContent=labels.connection_error+": "+e.message}
-};
-function renderIntegrations(){
- const q=$("integrationSearch").value.toLocaleLowerCase().trim();
- const box=$("integrationList");box.replaceChildren();
- for(const item of integrations){
-  if(q&&!(item.name+" "+item.id).toLocaleLowerCase().includes(q))continue;
-  const card=document.createElement("div");card.className="card";
-  const title=document.createElement("h2");title.textContent=item.name+" · "+
-   (item.connected?labels.connected_label:labels.not_connected);card.append(title);
-  const desc=document.createElement("p");desc.className="muted";desc.textContent=item.description;card.append(desc);
-  if(item.kind!=="apikey"){
-   const oauth=document.createElement("button");oauth.type="button";oauth.className="action";
-   oauth.textContent=item.oauthConfigured?labels.connect_oauth:labels.oauth_unavailable;
-   oauth.disabled=!item.oauthConfigured||item.oauthConnected;
-   oauth.onclick=async()=>{
-    const popup=window.open("","_blank");if(popup)popup.opener=null;
-    try{
-     const started=await api("/api/integrations/"+item.id+"/oauth/start",{method:"POST"});
-     if(popup)popup.location.href=started.authorizationUrl;
-     for(let i=0;i<150;i++){
-      await new Promise(r=>setTimeout(r,2000));
-      const st=await api("/api/integrations/"+item.id+"/oauth/status/"+started.state);
-      if(st.status==="connected"){await loadIntegrations();return}
-      if(st.status!=="pending")throw new Error(st.status);
-     }
-    }catch(e){popup?.close();$("message").textContent=labels.connection_error+": "+e.message}
-   };
-   card.append(oauth);
-  }
-  const key=document.createElement("input");key.type="password";
-  key.placeholder=labels.api_key;key.autocomplete="off";key.style.marginTop="10px";card.append(key);
-  const save=document.createElement("button");save.type="button";save.className="menu-item";
-  save.style.width="auto";save.textContent=labels.save_key;
-  save.onclick=async()=>{
-   try{await api("/api/integrations/"+item.id+"/key",{method:"POST",
-    body:JSON.stringify({value:key.value})});key.value="";await loadIntegrations()}
-   catch(e){$("message").textContent=labels.save_error+": "+e.message}
-  };card.append(save);
-  if(item.connected){
-   const off=document.createElement("button");off.type="button";off.className="menu-item";
-   off.style.width="auto";off.textContent=labels.disconnect;
-   off.onclick=async()=>{await api("/api/integrations/"+item.id,{method:"DELETE"});loadIntegrations()};
-   card.append(off);
-  }
-  box.append(card);
- }
-}
-async function loadIntegrations(){
- const data=await api("/api/integrations");integrations=data.integrations;renderIntegrations();
-}
-$("integrationSearch").oninput=renderIntegrations;
-navigate("overview");connect();
+let labels=${encodedLabels};
+${PANEL_CLIENT}
 </script></body></html>`;
 }
 
