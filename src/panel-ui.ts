@@ -1,3 +1,4 @@
+import { panelIcon } from "./panel-icons.js";
 import { PANEL_STYLES } from "./panel-styles.js";
 import { PANEL_CLIENT } from "./panel-client.js";
 import { m } from "./paraglide/messages.js";
@@ -21,47 +22,47 @@ export function renderPanel(locale: Locale): string {
 <div class="shell">
 <aside aria-label="${t("navigation")}">
 <div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
-<button class="search" id="openSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>${t("search")} <kbd>Ctrl K</kbd></button>
+<button class="search" id="openSearch">${panelIcon("Search")}${t("search")} <kbd>Ctrl K</kbd></button>
 <nav>
 <div class="group">${t("monitoring")}</div>
-<button data-page="overview" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>${t("overview")}</button>
+<button data-page="overview" aria-current="page">${panelIcon("LayoutGrid")}${t("overview")}</button>
 <div class="group">${t("preferences")}</div>
-<button data-page="generalPage">${t("general")}</button>
-<button data-page="userPage">${t("user")}</button>
+<button data-page="generalPage">${panelIcon("Settings2")}${t("general")}</button>
+<button data-page="userPage">${panelIcon("UserRound")}${t("user")}</button>
 <div class="group">${t("settings")}</div>
-<button data-page="persona"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>${t("persona")}</button>
-<button data-page="provider"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>${t("models")}</button>
-<button data-page="channelsPage"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></svg>${t("channels")}</button>
-<button data-page="repositoriesPage"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>${t("repositories")}</button>
-<button data-page="accountPage"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>${t("account")}</button>
-<button data-page="integrationsPage"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M11 5l2-2a4 4 0 0 1 6 6l-2 2M13 19l-2 2a4 4 0 0 1-6-6l2-2"/></svg>${t("integrations")}</button>
-<button data-page="providersPage">${t("providers")}</button>
-<button data-page="memoriesPage">${t("memories")}</button>
-<button data-page="storagePage">${t("storage")}</button>
-<button data-page="policy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM8 12l3 3 5-6"/></svg>${t("policy")}</button>
+<button data-page="persona">${panelIcon("UserRound")}${t("persona")}</button>
+<button data-page="provider">${panelIcon("Box")}${t("models")}</button>
+<button data-page="channelsPage">${panelIcon("MessageSquare")}${t("channels")}</button>
+<button data-page="repositoriesPage">${panelIcon("Folder")}${t("repositories")}</button>
+<button data-page="accountPage">${panelIcon("UserRound")}${t("account")}</button>
+<button data-page="integrationsPage">${panelIcon("Link2")}${t("integrations")}</button>
+<button data-page="providersPage">${panelIcon("SlidersHorizontal")}${t("providers")}</button>
+<button data-page="memoriesPage">${panelIcon("Brain")}${t("memories")}</button>
+<button data-page="storagePage">${panelIcon("Database")}${t("storage")}</button>
+<button data-page="policy">${panelIcon("ShieldCheck")}${t("policy")}</button>
 </nav>
 <div class="sidefoot">
 <div class="instance-menu" id="instanceMenu" hidden>
 <div class="menu-heading"><div class="avatar">VB</div><div>Vectora Bot<small>${t("local")}</small></div></div>
 <hr class="menu-divider">
 <div class="theme-row">${t("theme")}<div class="theme-options" role="group" aria-label="${t("theme")}">
-<button type="button" data-theme-choice="light" title="${t("light")}">☼</button>
-<button type="button" data-theme-choice="dark" title="${t("dark")}">☾</button>
-<button type="button" data-theme-choice="system" title="${t("system")}">▣</button>
+<button type="button" data-theme-choice="light" title="${t("light")}">${panelIcon("Sun")}</button>
+<button type="button" data-theme-choice="dark" title="${t("dark")}">${panelIcon("Moon")}</button>
+<button type="button" data-theme-choice="system" title="${t("system")}">${panelIcon("Monitor")}</button>
 </div></div>
 <hr class="menu-divider">
-<button class="menu-item" id="preferences">⚙ &nbsp; ${t("preferences")}</button>
-<a class="menu-item" href="https://docs.vectora.company/pt/vectora-bot/" target="_blank" rel="noopener noreferrer">▤ &nbsp; ${t("documentation")} ↗</a>
-<a class="menu-item" href="https://github.com/vectora-company/vectora-bot/issues" target="_blank" rel="noopener noreferrer">◇ &nbsp; ${t("support")} ↗</a>
+<button class="menu-item" id="preferences">${panelIcon("Settings2")} ${t("preferences")}</button>
+<a class="menu-item" href="https://docs.vectora.company/pt/vectora-bot/" target="_blank" rel="noopener noreferrer">${panelIcon("BookOpen")} ${t("documentation")} ↗</a>
+<a class="menu-item" href="https://github.com/vectora-company/vectora-bot/issues" target="_blank" rel="noopener noreferrer">${panelIcon("LifeBuoy")} ${t("support")} ↗</a>
 <hr class="menu-divider">
-<button class="menu-item" id="signOut">⇥ &nbsp; ${t("logout")}</button>
+<button class="menu-item" id="signOut">${panelIcon("LogOut")} ${t("logout")}</button>
 </div>
 <button class="instance-toggle" id="instanceToggle" aria-expanded="false" aria-controls="instanceMenu">
-<div class="avatar">VB</div><div>Vectora Bot<small>${t("local")} · <span id="version">${t("instance")}</span></small></div><span class="chevron">⌃</span>
+<div class="avatar">VB</div><div>Vectora Bot<small>${t("local")} · <span id="version">${t("instance")}</span></small></div><span class="chevron">${panelIcon("ChevronsUpDown")}</span>
 </button></div>
 </aside>
 <div class="workspace">
-<div class="mobile-top"><span class="mobile-brand">Vectora Bot</span><button id="mobileSearch" type="button">⌕ <span class="sr-only">${t("search")}</span></button><button data-page="accountPage" type="button" aria-label="${t("account")}">VB</button></div>
+<div class="mobile-top"><span class="mobile-brand">Vectora Bot</span><button id="mobileSearch" type="button">${panelIcon("Search")} <span class="sr-only">${t("search")}</span></button><button data-page="accountPage" type="button" aria-label="${t("account")}">VB</button></div>
 <main>
 <section id="morePage" hidden></section>
 <header><h1 id="title">${t("overview")}</h1><p id="subtitle">${t("overview_desc")}</p></header>
@@ -104,7 +105,7 @@ export function renderPanel(locale: Locale): string {
 <section class="card" data-view="storagePage" hidden><h2>${t("storage")}</h2><div id="storageStats" class="muted"></div></section>
 <section class="card" data-view="memoriesPage" hidden><h2>${t("memories")}</h2>
 <label>${t("search_memory")} <input id="memorySearch"></label>
-<div id="memoryList" class="muted"></div><button id="clearMemories" type="button">${t("clear_memories")}</button></section>
+<div id="memoryList" class="muted"></div><button class="button" data-variant="destructive" id="clearMemories" type="button">${t("clear_memories")}</button></section>
 <section class="card" data-view="policy" hidden><h2>${t("policy")}</h2>
 <label>${t("language")} <input id="language"></label>
 <label>${t("global_rules")} <textarea id="rules" rows="6"></textarea></label>
@@ -128,10 +129,10 @@ export function renderPanel(locale: Locale): string {
 <p id="message" role="status" aria-live="polite"></p>
 </main></div></div>
 <nav class="bottom-nav" aria-label="${t("navigation")}">
-<button data-page="overview">⌂ <span>${t("overview")}</span></button>
-<button data-page="channelsPage">▤ <span>${t("channels")}</span></button>
-<button data-page="integrationsPage">◇ <span>${t("integrations")}</span></button>
-<button data-page="morePage">••• <span>${t("more")}</span></button></nav>
+<button data-page="overview">${panelIcon("House")} <span>${t("overview")}</span></button>
+<button data-page="channelsPage">${panelIcon("MessageSquare")} <span>${t("channels")}</span></button>
+<button data-page="integrationsPage">${panelIcon("Link2")} <span>${t("integrations")}</span></button>
+<button data-page="morePage">${panelIcon("Ellipsis")} <span>${t("more")}</span></button></nav>
 <div class="save-bar" id="saveBar" hidden><span id="pendingLabel"></span>
 <button type="button" id="discard">${t("discard")}</button><button type="button" class="action" id="save">${t("save")}</button></div>
 
