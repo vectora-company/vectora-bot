@@ -31,7 +31,9 @@ A lógica reutilizável de runtime de IA vive na
 pelo binding TypeScript `@vectora/engine`, feito para o Bot. O Bot é o host:
 adapters de canal, sessões, execução de ferramentas, filas, publicação e
 configuração do operador. A arquitetura e as fases de recuperação da parte de
-bot estão em [docs/architecture.md](docs/architecture.md).
+bot estão em [docs/architecture.md](docs/architecture.md). As regras de
+negócio, permissões, fluxos e critérios de aceite estão em
+[docs/business-rules](docs/business-rules/README.md).
 
 ## Instalação
 

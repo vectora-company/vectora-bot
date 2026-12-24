@@ -35,6 +35,19 @@ ganhar desktop, mobile ou marketing. Veja `docs/architecture.md`.
 - Valide alterações com `bun run check` e, quando mexer em packaging, com
   `bun run bot:package` (exige o binding da Engine compilado).
 
+## Regras de negócio
+
+Antes de alterar comportamento do produto, leia as regras de negócio em
+`docs/business-rules/`. Código que contradiz uma regra ou está errado ou a
+regra precisa ser alterada no mesmo PR, com o teste correspondente.
+
+- [Índice e método](docs/business-rules/README.md)
+- [01 — Regras de negócio](docs/business-rules/01-regras-de-negocio.md)
+- [02 — Glossário, atores e permissões](docs/business-rules/02-glossario-atores-permissoes.md)
+- [03 — Fluxos e máquinas de estado](docs/business-rules/03-fluxos-e-estados.md)
+- [04 — Dados, concorrência, segurança e privacidade](docs/business-rules/04-dados-concorrencia-seguranca.md)
+- [05 — Aceite e rastreabilidade](docs/business-rules/05-aceite-rastreabilidade.md)
+
 ## Skills do projeto
 
 Consulte as skills pertinentes antes de alterar os respectivos fluxos.
