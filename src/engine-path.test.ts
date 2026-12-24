@@ -18,7 +18,7 @@ function fixture(): string {
 function fakeBinding(engineRoot: string, built: boolean): string {
   const binding = join(engineRoot, "bindings", "typescript");
   mkdirSync(join(binding, "native"), { recursive: true });
-  writeFileSync(join(binding, "package.json"), JSON.stringify({ name: "@vectora/engine" }));
+  writeFileSync(join(binding, "package.json"), JSON.stringify({ name: "@vectora-ai/engine" }));
   if (built) {
     mkdirSync(join(binding, "dist"), { recursive: true });
     writeFileSync(join(binding, "dist", "index.js"), "export {};\n");
@@ -75,7 +75,7 @@ describe("Engine path resolution", () => {
     const bundled = join(root, "node_modules", "@vectora", "engine");
     mkdirSync(join(bundled, "native"), { recursive: true });
     mkdirSync(join(bundled, "dist"), { recursive: true });
-    writeFileSync(join(bundled, "package.json"), JSON.stringify({ name: "@vectora/engine" }));
+    writeFileSync(join(bundled, "package.json"), JSON.stringify({ name: "@vectora-ai/engine" }));
     writeFileSync(join(bundled, "dist", "index.js"), "export {};\n");
     writeFileSync(join(bundled, "native", `vectora_engine.${process.platform}-${process.arch}-gnu.node`), "");
     const resolved = resolveEngine({}, root);

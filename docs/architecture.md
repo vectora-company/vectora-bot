@@ -29,7 +29,7 @@ Vectora Bot (host)
   adapters de canal · sessões por canal · execução de ferramentas
   aprovações · filas · credenciais e configuração do operador
   painel de controle (login, configuração, uso — sem chat)
-        │ binding TypeScript @vectora/engine
+        │ binding TypeScript @vectora-ai/engine
         ▼
 Vectora Engine (Rust)
   providers e modelo do usuário · chat e streaming
@@ -113,7 +113,7 @@ mesmo mecanismo do Vectora desktop: dependência por caminho
 instalação. A CI reproduz esse layout e fixa a revisão compatível da
 Engine; o pacote standalone e a imagem Docker embutem o binding compilado
 da plataforma. Quando a Engine for publicada no Cargo/npm,
-`@vectora/engine` vira dependência normal de registry. Detalhes em
+`@vectora-ai/engine` vira dependência normal de registry. Detalhes em
 [integration.md](integration.md).
 
 ## Adoção da Engine e lacunas conhecidas

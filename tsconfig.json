@@ -19,7 +19,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "paths": {
-      "@vectora/engine": ["../engine/bindings/typescript/src/index.ts"]
+      "@vectora-ai/engine": ["../engine/bindings/typescript/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts", "vitest.config.ts"]

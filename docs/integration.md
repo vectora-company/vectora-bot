@@ -47,7 +47,7 @@ cair silenciosamente para outro.
 | `VECTORA_ENGINE_PATH` | Checkout da Engine (raiz do repo ou `bindings/typescript`) a usar em runtime, com prioridade sobre os demais |
 
 Em runtime, a resolução é: `VECTORA_ENGINE_PATH`, checkout irmão
-`../engine` e binding empacotado em `node_modules/@vectora/engine`
+`../engine` e binding empacotado em `node_modules/@vectora-ai/engine`
 (pacote standalone). A revisão compatível é o SHA `ENGINE_REV` fixado na
 CI (`.github/workflows/ci.yml`, que reproduz o layout irmão) e no
 Dockerfile; Bruno Soares é o dono de atualizar esse SHA, junto nos dois
@@ -57,7 +57,7 @@ correspondente.
 
 ### Migração quando a Engine for publicada
 
-Quando a Engine sair no Cargo/npm, `@vectora/engine` entra como dependência
+Quando a Engine sair no Cargo/npm, `@vectora-ai/engine` entra como dependência
 normal de registry no `package.json` e a resolução por caminho é removida.
 
 ## Servidor standalone

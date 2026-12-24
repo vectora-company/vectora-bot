@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ChatEvent, ChatRequest } from "@vectora/engine";
+import type { ChatEvent, ChatRequest } from "@vectora-ai/engine";
 import type { ChannelAdapter, ChannelIdentity } from "./channel.js";
 import { loadHostEngine, type HostEngine } from "./engine-loader.js";
 import { HostRuntime, turnBudgetFromEnv } from "./host-runtime.js";
