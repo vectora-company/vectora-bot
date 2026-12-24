@@ -151,3 +151,17 @@ test("contrast, 200% zoom and internal overflow across sections", async ({ page 
   }
   await page.keyboard.press("Escape");
 });
+
+test("sidebar and content scroll independently in a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 400 });
+  await openPanel(page);
+  const nav = page.locator("aside nav");
+  const main = page.locator("main");
+  expect(await nav.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  await nav.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(page.locator("#instanceToggle")).toBeInViewport();
+  await page.locator('aside [data-page="policy"]').click();
+  await expect(page.locator('[data-view="policy"]')).toBeVisible();
+  expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBe(0);
+  expect(await main.evaluate(el => getComputedStyle(el).overflowY)).toBe("auto");
+});
