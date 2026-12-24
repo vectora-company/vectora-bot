@@ -165,3 +165,43 @@ test("sidebar and content scroll independently in a short window", async ({ page
   expect(await page.evaluate(() => document.scrollingElement.scrollTop)).toBe(0);
   expect(await main.evaluate(el => getComputedStyle(el).overflowY)).toBe("auto");
 });
+
+test("settings navigation and fields follow Vectora surfaces without a left border", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openPanel(page);
+  const models = page.locator('aside [data-page="provider"]');
+  await models.click();
+  expect(await models.evaluate(el => getComputedStyle(el).boxShadow)).toBe("none");
+  expect(await models.evaluate(el => getComputedStyle(el).borderLeftWidth)).toBe("0px");
+  const field = page.locator('label:has(#providerBaseUrl)');
+  const layout = await field.evaluate(el => ({
+    display: getComputedStyle(el).display,
+    inputTop: el.querySelector("input").getBoundingClientRect().top,
+    labelTop: el.getBoundingClientRect().top,
+  }));
+  expect(layout.display).toBe("grid");
+  expect(layout.inputTop).toBeGreaterThan(layout.labelTop);
+  await expect(page.locator('[data-view="provider"]')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
+test("Vectora settings use searchable navigation and structured model fields", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openPanel(page);
+  await page.goto("/?lang=pt");
+  await expect(page.locator("#sessions")).not.toHaveText("—");
+  await page.locator("#sidebarSearch").fill("Modelos");
+  await expect(page.locator('aside nav [data-page]:visible')).toHaveCount(1);
+  await page.locator('aside [data-page="provider"]').click();
+  await expect(page.locator('[data-view="provider"] .settings-section')).toHaveCount(3);
+  await page.locator("#embeddingsModel").fill("embedding-test");
+  await page.locator("#sidebarSearch").fill("Provedores");
+  await page.locator('aside [data-page="providersPage"]').click();
+  await page.locator("#addProfile").click();
+  await expect(page.locator("[data-profile-index]")).toHaveCount(1);
+  await page.locator('[data-profile-field="name"]').fill("local");
+  await page.locator('[data-profile-field="model"]').fill("test-model");
+  await page.locator("#sidebarSearch").fill("Modelos");
+  await page.locator('aside [data-page="provider"]').click();
+  await expect(page.locator("#embeddingsModel")).toHaveValue("embedding-test");
+  await expect(page.locator("#saveBar")).toBeVisible();
+});

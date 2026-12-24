@@ -141,5 +141,17 @@
   "discard_question": "¿Descartar cambios de esta sección?",
   "conflict_question": "¿Mantener su valor? Cancelar mantiene el valor remoto.",
   "configured_credential": "Credencial configurada · validez sin verificar",
-  "expired_credential": "Credencial caducada"
+  "expired_credential": "Credencial caducada",
+  "chat_model": "Modelo de conversación",
+  "protocol": "Protocolo",
+  "provider_family": "Proveedor",
+  "profile": "Perfil",
+  "add_profile": "Añadir perfil",
+  "remove_profile": "Eliminar perfil",
+  "profile_help": "Configure los perfiles disponibles para la Engine.",
+  "fallback_lines": "Orden de fallback, un nombre por línea",
+  "media_help": "Deje vacío para usar la configuración predeterminada.",
+  "provider_profiles_title": "Perfiles de proveedores",
+  "embeddings_title": "Embeddings",
+  "transcription_title": "Transcripción"
 }
