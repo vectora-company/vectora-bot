@@ -76,6 +76,9 @@ select{appearance:none;padding-right:28px;background-image:linear-gradient(45deg
 [hidden]{display:none!important}
 #message{color:var(--muted-foreground);min-height:1.5em;margin-top:12px}
 .lock-screen{position:fixed;inset:0;z-index:10;background:var(--panel);display:grid;place-items:center}
+.wizard-card{width:min(420px,calc(100vw - 32px));display:grid;gap:12px}
+.wizard-card h1{font-size:20px;font-weight:600}
+.wizard-or{text-align:center;color:var(--muted-foreground);font-size:12px;text-transform:uppercase}
 dialog{background:var(--side);color:var(--text);border:1px solid var(--line);border-radius:var(--radius);width:min(420px,92vw);padding:14px;box-shadow:var(--shadow-dialog)}
 dialog::backdrop{background:var(--backdrop)}
 #searchResults{display:grid;gap:3px;margin-top:8px}

@@ -167,7 +167,9 @@ alterar mensagens. Build, testes e `scons dev` também executam a compilação.
 - `src/services-identity.ts` — validação opcional de conta no modo hospedado.
 
 O modo hospedado é opcional e só valida conta/assinatura no Services antes de
-acessar ou publicar reviews. O padrão é self-hosted, sem conta no Services.
+acessar ou publicar reviews. O padrão é self-hosted, com conta Vectora obrigatória: sem login no
+Wizard (email/senha ou token) o painel não abre, porque a conta estabelece
+a conexão segura com o Vectora Services para as integrações funcionarem.
 
 ## Licença
 
