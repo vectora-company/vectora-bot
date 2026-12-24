@@ -76,12 +76,10 @@ export function vectoraNavGroup(title: string, items: { id: string; title: strin
     ...items.map(item => createElement("button", {
       key: item.id, type: "button", "data-page": item.id,
       ...(item.id === "overview" ? { "aria-current": "page" } : {}),
-      className: "flex w-full items-center gap-2 text-left py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 aria-[current=page]:bg-muted aria-[current=page]:text-foreground aria-[current=page]:font-medium " +
+      // Rail do Vectora (settings-overlay.tsx): itens só com texto, sem ícone.
+      className: "w-full text-left py-1.5 text-xs transition-colors text-muted-foreground hover:text-foreground hover:bg-muted/40 aria-[current=page]:bg-muted aria-[current=page]:text-foreground aria-[current=page]:font-medium " +
         (item.sub ? "pl-6 pr-3 " : "px-3 ") + (item.emphasis ? "font-semibold text-foreground" : ""),
-      children: [
-        createElement("span", { key: "icon", className: "inline-flex size-4 shrink-0", dangerouslySetInnerHTML: { __html: item.icon } }),
-        createElement("span", { key: "title", children: item.title }),
-      ],
+      children: item.title,
     })),
   ));
 }
@@ -96,7 +94,7 @@ export function vectoraStatusRow(title: string, value: string): string {
 export function vectoraSearch(placeholder: string): string {
   return html(createElement(Input, {
     id: "sidebarSearch", type: "search", placeholder, "aria-label": placeholder,
-    className: "h-8 w-full border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 focus-visible:border-0",
+    className: "h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs shadow-none",
   }));
 }
 

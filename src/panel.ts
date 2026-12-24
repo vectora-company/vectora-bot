@@ -166,7 +166,9 @@ export class ControlPanel {
   }
 
   private asset(response: ServerResponse, name: string): boolean {
-    if (!["logo.png", "logo.svg", "banner.svg", "favicon.ico", "social-preview.png", "vectora-ui.css"].includes(name)) return false;
+    if (!["logo.png", "logo.svg", "banner.svg", "favicon.ico", "social-preview.png", "vectora-ui.css",
+      "JetBrainsMono-Regular.woff2", "JetBrainsMono-Italic.woff2",
+      "JetBrainsMono-Bold.woff2", "JetBrainsMono-BoldItalic.woff2"].includes(name)) return false;
     const roots = [
       resolve(dirname(fileURLToPath(import.meta.url)), "../assets"),
       resolve(process.cwd(), "assets"),
@@ -174,7 +176,7 @@ export class ControlPanel {
     const path = roots.map((root) => join(root, name)).find((candidate) => existsSync(candidate));
     if (!path) return false;
     const types: Record<string, string> = {
-      ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".css": "text/css; charset=utf-8",
+      ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2",
     };
     this.headers(response, types[name.slice(name.lastIndexOf("."))] ?? "application/octet-stream");
     response.writeHead(200).end(readFileSync(path));

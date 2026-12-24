@@ -74,3 +74,20 @@ describe("settings sections", () => {
     expect(HTML_SETTINGS).toContain('id="channels"');
   });
 });
+
+describe("IA e Decision Models unificada", () => {
+  it("providers first, then IA Models and Decision Models, honest about missing backend", () => {
+    const order = ["llama.cpp (modelos locais)", "Ollama (modelos locais)",
+      "Docker Model Runner (modelos locais)", "Catálogo Hugging Face (modelos locais)",
+      "OpenRouter (multi-provider)", "9Router / Omnirouter (proxy local)",
+      "IA Models", "Modelo principal do chat", "Decision Models",
+      "Permite que o modelo participe destas decisões:"];
+    const view = HTML_SETTINGS.slice(HTML_SETTINGS.indexOf('data-view="provider"'));
+    const positions = order.map(label => view.indexOf(`>${label}<`));
+    expect(positions.every(pos => pos >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(HTML_SETTINGS).toContain("Indisponível no Bot");
+    expect(HTML_SETTINGS).toContain('id="providerBaseUrl"');
+    expect(HTML_SETTINGS).toContain('id="profileList"');
+  });
+});
