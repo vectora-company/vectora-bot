@@ -111,7 +111,13 @@ const vaultSchema = z.strictObject({
   version: z.literal(1),
   account: z.strictObject({
     email: z.string().email().optional(),
+    name: z.string().min(1).max(200).optional(),
+    avatarUrl: z.string().url().max(2048)
+      .refine((url) => url.startsWith("https://")).optional(),
     token: z.string().min(1).max(8192),
+    sessionToken: z.string().min(1).max(8192).optional(),
+    sessionExpiresAt: z.string().max(64).optional(),
+    provider: z.enum(["github", "google"]).optional(),
     tier: z.string().max(64).optional(),
     status: z.string().max(64).optional(),
   }).optional(),
@@ -150,14 +156,43 @@ export class CredentialVault {
 // ---------------------------------------------------------------------------
 
 export class ServicesError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code?: string) {
+    super(message);
+  }
 }
 
+const accountUserSchema = z.object({
+  email: z.string().email().nullable().optional(),
+  full_name: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  avatar_url: z.string().nullable().optional(),
+}).passthrough();
 const accountLoginSchema = z.object({
   token: z.string().min(1),
   tier: z.string().nullable().optional(),
   status: z.string().nullable().optional(),
+  email: z.string().email().nullable().optional(),
+  full_name: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  avatar_url: z.string().nullable().optional(),
+  user: accountUserSchema.nullable().optional(),
 });
+export type AccountProfile = {
+  email?: string; name?: string; avatarUrl?: string;
+  tier?: string; status?: string;
+};
+function profileFrom(data: Omit<z.infer<typeof accountLoginSchema>, "token">): AccountProfile {
+  const user = data.user ?? undefined;
+  const avatar = user?.avatar_url ?? data.avatar_url ?? undefined;
+  return {
+    ...((user?.email ?? data.email) ? { email: (user?.email ?? data.email)! } : {}),
+    ...((user?.full_name ?? user?.name ?? data.full_name ?? data.name)
+      ? { name: (user?.full_name ?? user?.name ?? data.full_name ?? data.name)! } : {}),
+    ...(avatar?.startsWith("https://") ? { avatarUrl: avatar } : {}),
+    ...(data.tier ? { tier: data.tier } : {}),
+    ...(data.status ? { status: data.status } : {}),
+  };
+}
 const brokerStartSchema = z.object({
   state: z.string().min(1),
   authorizationUrl: z.string().url().refine((url) => url.startsWith("https://")),
@@ -196,7 +231,7 @@ export class ServicesClient {
     if (!response.ok) throw new ServicesError(502, "serviço de conta indisponível");
     const parsed = accountLoginSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new ServicesError(502, "resposta inválida do serviço de conta");
-    return parsed.data;
+    return { token: parsed.data.token, ...profileFrom(parsed.data) };
   }
 
   /** Login por VECTORA_TOKEN: valida no Services antes de guardar no cofre. */
@@ -205,13 +240,88 @@ export class ServicesClient {
     if (response.status === 401 || response.status === 404)
       throw new ServicesError(401, "token Vectora inválido");
     if (!response.ok) throw new ServicesError(502, "serviço de conta indisponível");
-    const parsed = z.object({
-      valid: z.boolean(), tier: z.string().nullable().optional(),
-      status: z.string().nullable().optional(),
-    }).safeParse(await response.json().catch(() => null));
+    const parsed = accountLoginSchema.extend({ token: z.string().optional(),
+      valid: z.boolean() }).safeParse(await response.json().catch(() => null));
     if (!parsed.success || !parsed.data.valid)
       throw new ServicesError(401, "token Vectora inválido");
-    return parsed.data;
+    return { valid: true, ...profileFrom(parsed.data) };
+  }
+
+  /** Providers de login social configurados no Services; falha = nenhum. */
+  async authOAuthProviders(): Promise<string[]> {
+    try {
+      const response = await this.fetcher(this.url("/auth/oauth/providers"), {
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) return [];
+      const data = await response.json() as { providers?: unknown };
+      return Array.isArray(data.providers)
+        ? data.providers.filter((item): item is string =>
+          item === "github" || item === "google")
+        : [];
+    } catch { return []; }
+  }
+
+  private async oauthError(response: Response): Promise<ServicesError> {
+    const data = await response.json().catch(() => null) as { error?: unknown } | null;
+    const code = typeof data?.error === "string" ? data.error : "login_failed";
+    return new ServicesError(response.status, code, code);
+  }
+
+  /** Login social SMART (entra ou cadastra): só o hash do verificador sai. */
+  async authOAuthStart(provider: string, returnTo?: string) {
+    const verifier = randomBytes(48).toString("base64url");
+    const claimHash = createHash("sha256").update(verifier).digest("hex");
+    const response = await this.post(`/auth/oauth/${encodeURIComponent(provider)}/start`,
+      { claimHash, ...(returnTo ? { returnTo } : {}) });
+    if (!response.ok) throw await this.oauthError(response);
+    const parsed = brokerStartSchema.extend({
+      expiresIn: z.number().positive().max(3600).optional(),
+    }).safeParse(await response.json().catch(() => null));
+    if (!parsed.success) throw new ServicesError(502, "login_failed", "login_failed");
+    return { ...parsed.data, expiresIn: parsed.data.expiresIn ?? 300, verifier };
+  }
+
+  /** 202 = pendente; 200 resgata uma vez a sessão da conta Vectora. */
+  async authOAuthResult(provider: string, state: string, verifier: string) {
+    const response = await this.post(
+      `/auth/oauth/${encodeURIComponent(provider)}/result/${encodeURIComponent(state)}`,
+      { verifier });
+    if (response.status === 202) return null;
+    if (!response.ok) throw await this.oauthError(response);
+    const parsed = z.object({
+      provider: z.string(),
+      session_token: z.string().min(1),
+      expires_at: z.union([z.string(), z.number()]).nullable().optional(),
+      vectora_token: z.string().min(1),
+      created: z.boolean().optional(),
+      linked: z.boolean().optional(),
+      user: z.object({
+        id: z.union([z.string(), z.number()]).optional(),
+        email: z.string().email(),
+        full_name: z.string().nullable().optional(),
+        avatar_url: z.string().nullable().optional(),
+        country: z.string().nullable().optional(),
+        language: z.string().nullable().optional(),
+        email_verified: z.boolean().optional(),
+        role: z.string().nullable().optional(),
+      }).passthrough(),
+    }).safeParse(await response.json().catch(() => null));
+    if (!parsed.success || parsed.data.provider !== provider)
+      throw new ServicesError(502, "login_failed", "login_failed");
+    const user = parsed.data.user;
+    return {
+      sessionToken: parsed.data.session_token,
+      sessionExpiresAt: parsed.data.expires_at == null
+        ? undefined : String(parsed.data.expires_at),
+      token: parsed.data.vectora_token,
+      created: parsed.data.created ?? false,
+      linked: parsed.data.linked ?? false,
+      email: user.email,
+      ...(user.full_name?.trim() ? { name: user.full_name.trim() } : {}),
+      ...(user.avatar_url?.startsWith("https://")
+        ? { avatarUrl: user.avatar_url } : {}),
+    };
   }
 
   async brokerProviders(): Promise<Set<string>> {

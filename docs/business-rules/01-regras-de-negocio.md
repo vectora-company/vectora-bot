@@ -13,10 +13,14 @@ inexistente, a interface não anuncia a capacidade.
   ferramentas. *Implementada.*
 - **RN-PROD-02 — Self-hosted com conta Vectora obrigatória.** A instância
   roda na infraestrutura do operador, com modelo e credenciais dele, mas a
-  conta Vectora é obrigatória para usar o Bot: sem login (email/senha ou
-  token) o painel abre o Wizard e nenhuma rota funciona. A conta estabelece
-  a conexão segura entre o Bot e o Vectora Services, necessária para as
-  integrações funcionarem corretamente. Não existe continuar sem conta.
+  conta Vectora é obrigatória para usar o Bot: sem login (email/senha,
+  token ou GitHub/Google pelo Services, com o mesmo botão entrando ou
+  cadastrando) o painel abre o Wizard e nenhuma rota funciona. A conta
+  estabelece a conexão segura entre o Bot e o Vectora Services, necessária
+  para as integrações funcionarem corretamente. Não existe continuar sem
+  conta. O rodapé e o menu de conta do painel exibem o usuário logado
+  (nome e e-mail, ou só e-mail sem nome), nunca a instância como identidade;
+  encerrar a sessão volta ao Wizard.
   *Implementada.*
 - **RN-PROD-03 — Engine é a autoridade do runtime de IA.** Provider, loop de
   modelo, policy e ledger moram na Engine; o Bot não duplica essa lógica.

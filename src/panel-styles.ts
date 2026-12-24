@@ -183,5 +183,16 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--dest
 a.button{text-decoration:none}
 a.button svg,.button svg{width:14px;height:14px;flex:none}
 .wizard-card a.button{justify-content:center}
+.account-identity{min-width:0;flex:1}
+.account-identity>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.account-identity small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar{overflow:hidden;flex:none}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.menu-version{padding:4px 8px;color:var(--muted-foreground);font-size:11px}
+.oauth-buttons{display:grid;gap:8px}
+.oauth-button{width:100%;justify-content:center;min-height:36px}
+.oauth-button svg{width:18px;height:18px;flex:none}
+.oauth-status{text-align:center}
+#accountLogin .oauth-buttons{margin:12px 0}
 .metrics [data-slot="card"]{display:flex;flex-direction:column;gap:4px}
 `;
