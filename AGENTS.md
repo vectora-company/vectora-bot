@@ -30,8 +30,10 @@ ganhar desktop, mobile ou marketing. Veja `docs/architecture.md`.
   erros, exemplos ou fixtures.
 - Preserve o comportamento durável da fila e dos leases SQLite; teste
   recuperação após reinício e revisões obsoletas.
-- Self-hosted é o padrão e não exige conta no Services. O modo hospedado só
-  valida conta/assinatura, fora do caminho de cada execução.
+- Self-hosted é o padrão de infraestrutura, mas a conta Vectora é
+  obrigatória: sem login (email/senha ou token) o painel abre o Wizard e
+  nada funciona, porque a conta estabelece a conexão segura com o
+  Services da qual as integrações dependem. Não existe continuar sem conta.
 - Valide alterações com `bun run check` e, quando mexer em packaging, com
   `bun run bot:package` (exige o binding da Engine compilado).
 

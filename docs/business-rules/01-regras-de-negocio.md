@@ -11,9 +11,12 @@ inexistente, a interface não anuncia a capacidade.
   nos canais (GitHub, WhatsApp, Telegram, Slack, Discord). O painel é só
   controle: login, configuração e monitoramento, sem chat e sem execução de
   ferramentas. *Implementada.*
-- **RN-PROD-02 — Self-hosted é o padrão.** A instância roda na infraestrutura
-  do operador, com modelo e credenciais dele, sem exigir conta no Services.
-  Conta Vectora é opcional e nunca fica no caminho de cada execução.
+- **RN-PROD-02 — Self-hosted com conta Vectora obrigatória.** A instância
+  roda na infraestrutura do operador, com modelo e credenciais dele, mas a
+  conta Vectora é obrigatória para usar o Bot: sem login (email/senha ou
+  token) o painel abre o Wizard e nenhuma rota funciona. A conta estabelece
+  a conexão segura entre o Bot e o Vectora Services, necessária para as
+  integrações funcionarem corretamente. Não existe continuar sem conta.
   *Implementada.*
 - **RN-PROD-03 — Engine é a autoridade do runtime de IA.** Provider, loop de
   modelo, policy e ledger moram na Engine; o Bot não duplica essa lógica.
