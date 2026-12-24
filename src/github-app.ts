@@ -7,7 +7,36 @@ const installationSchema = z.object({ id: z.number().int().positive() });
 const tokenSchema = z.object({ token: z.string().min(1), expires_at: z.string() });
 const appSchema = z.object({ slug: z.string().regex(/^[a-zA-Z0-9-]+$/) });
 const userSchema = z.object({ id: z.number().int().positive() });
+const pullRequestSchema = z.object({
+  number: z.number().int().positive(),
+  title: z.string().max(500),
+  html_url: z.string().url(),
+  draft: z.boolean(),
+  user: z.object({ login: z.string().max(100), avatar_url: z.string().url().optional() }).nullable(),
+  created_at: z.string(), updated_at: z.string(),
+  base: z.object({ ref: z.string().max(255) }),
+  head: z.object({ ref: z.string().max(255) }),
+  labels: z.array(z.object({ name: z.string().max(100) })).max(100),
+  requested_reviewers: z.array(z.object({ login: z.string().max(100) })).max(100),
+});
+const pullRequestListSchema = z.array(pullRequestSchema).max(100);
 const api = "https://api.github.com";
+
+export interface PanelPullRequest {
+  repository: string;
+  number: number;
+  title: string;
+  url: string;
+  draft: boolean;
+  author: string | null;
+  avatarUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+  base: string;
+  head: string;
+  labels: string[];
+  requestedReviewers: string[];
+}
 
 export function createAppJwt(appId: string, privateKey: KeyObject, now = Date.now()): string {
   const seconds = Math.floor(now / 1000);
@@ -47,7 +76,7 @@ export class GitHubAppResolver {
         "X-GitHub-Api-Version": "2022-11-28", Authorization: `Bearer ${token}`, ...Object.fromEntries(new Headers(init?.headers)) } });
   }
 
-  async #json(response: Response): Promise<unknown> {
+  async #json(response: Response, maxBytes = 64 * 1024): Promise<unknown> {
     if (!response.ok) throw new Error("GitHub App API request failed");
     // Bound even error-free API responses before parsing.
     const reader = response.body?.getReader();
@@ -59,7 +88,7 @@ export class GitHubAppResolver {
         const part = await reader.read();
         if (part.done) break;
         length += part.value.byteLength;
-        if (length > 64 * 1024) { await reader.cancel(); throw new Error("GitHub App response too large"); }
+        if (length > maxBytes) { await reader.cancel(); throw new Error("GitHub App response too large"); }
         chunks.push(part.value);
       }
     } finally { reader.releaseLock(); }
@@ -76,6 +105,37 @@ export class GitHubAppResolver {
     return this.#botLogin;
   }
   #appId(): string { return this.options.appId; }
+
+  /** Lista PRs abertos apenas em repositório explicitamente permitido. */
+  async listOpenPullRequests(repository: string): Promise<PanelPullRequest[] | null> {
+    const normalized = repository.toLowerCase();
+    if (!this.#repositories.has(normalized) || !repoPattern.test(repository)) return null;
+    const jwt = createAppJwt(this.options.appId, this.#key, (this.options.now ?? Date.now)());
+    const path = `/repos/${repository.split("/").map(encodeURIComponent).join("/")}/installation`;
+    const installation = await this.#request(path, jwt);
+    if (installation.status === 403 || installation.status === 404) return null;
+    const installationId = installationSchema.parse(await this.#json(installation)).id;
+    if (!this.#installations.has(installationId)) return null;
+    const client = await this.resolve(installationId, repository);
+    if (!client) return null;
+    const prefix = `/repos/${repository.split("/").map(encodeURIComponent).join("/")}/`;
+    const response = await client.request(`${prefix}pulls?state=open&per_page=20&sort=updated&direction=desc`);
+    const items = pullRequestListSchema.parse(await this.#json(response, 1024 * 1024));
+    return items.map((item) => {
+      const expected = `https://github.com/${repository}/pull/${item.number}`;
+      if (item.html_url !== expected) throw new Error("Unexpected GitHub pull request URL");
+      const avatarUrl = item.user?.avatar_url;
+      return {
+        repository, number: item.number, title: item.title, url: expected, draft: item.draft,
+        author: item.user?.login ?? null,
+        avatarUrl: avatarUrl && new URL(avatarUrl).hostname === "avatars.githubusercontent.com" ? avatarUrl : null,
+        createdAt: item.created_at, updatedAt: item.updated_at,
+        base: item.base.ref, head: item.head.ref,
+        labels: item.labels.map((label) => label.name),
+        requestedReviewers: item.requested_reviewers.map((reviewer) => reviewer.login),
+      };
+    });
+  }
 
   resolve = async (installationId: number, repository: string): Promise<InstallationClient | null> => {
     const normalized = repository.toLowerCase();

@@ -18,6 +18,7 @@ import type { SessionStore } from "./session-store.js";
 import { VERSION } from "./version.js";
 import { panelLocale, renderPanel } from "./panel-ui.js";
 import { m } from "./paraglide/messages.js";
+import type { PanelPullRequest } from "./github-app.js";
 import {
   CredentialVault, INTEGRATIONS, ServicesClient, ServicesError,
   integrationById, oauthTokenVariable,
@@ -37,6 +38,12 @@ export interface PanelOptions {
   now?: () => number;
   /** Engine injetada (testes); sem ela, carrega o binding sob demanda. */
   engine?: PanelEngine;
+  /** Leitura limitada aos repositórios autorizados pela GitHub App. */
+  pullRequests?: () => Promise<{
+    pullRequests: PanelPullRequest[];
+    botLogin: string | null;
+    unavailableRepositories: string[];
+  }>;
 }
 interface Session { csrf: string; expires: number; identity: string; account?: string; bearer?: boolean }
 interface OAuthJob { provider: string; status: string; expires: number; owner: string; verifier: string }
@@ -179,7 +186,7 @@ export class ControlPanel {
   }
 
   private asset(response: ServerResponse, name: string): boolean {
-    if (!["logo.png", "logo.svg", "banner.svg", "favicon.ico", "social-preview.png", "vectora-ui.css",
+    if (!["logo.png", "logo.svg", "symbol.svg", "bot-mark-muted.svg", "banner.svg", "banner.png", "favicon-16x16.png", "favicon-32x32.png", "apple-touch-icon.png", "favicon.ico", "social-preview.png", "vectora-ui.css",
       "JetBrainsMono-Regular.woff2", "JetBrainsMono-Italic.woff2",
       "JetBrainsMono-Bold.woff2", "JetBrainsMono-BoldItalic.woff2"].includes(name)) return false;
     const roots = [
@@ -483,6 +490,15 @@ export class ControlPanel {
     }
     if (request.method === "GET" && url.pathname === "/api/status") {
       return this.json(response, 200, this.status());
+    }
+    if (request.method === "GET" && url.pathname === "/api/triage/pull-requests") {
+      if (!this.options.pullRequests)
+        return this.json(response, 200, { configured: false, pullRequests: [], botLogin: null, unavailableRepositories: [] });
+      try {
+        return this.json(response, 200, { configured: true, ...await this.options.pullRequests() });
+      } catch {
+        return this.json(response, 502, { error: "pull_requests_unavailable" });
+      }
     }
     if (request.method === "GET" && url.pathname === "/api/config") {
       const config = loadBotConfig(this.options.configPath);

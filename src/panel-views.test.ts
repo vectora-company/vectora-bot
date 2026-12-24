@@ -12,8 +12,9 @@ describe("panel view registry", () => {
         expect(renderPanel(locale)).toContain('data-page="' + view.id + '"');
     }
   });
-  it("exposes the three primary views and more on mobile", () => {
+  it("exposes triage, channels and integrations as primary views, with automations as a workspace tab", () => {
     expect(PANEL_VIEWS.filter(view => view.primary).map(view => view.id))
-      .toEqual(["overview", "integrationsPage"]);
+      .toEqual(["triage", "channelsPage", "integrationsPage"]);
+    expect(PANEL_VIEWS.find(view => view.id === "prAutomations")?.surface).toBe("workspace-tab");
   });
 });

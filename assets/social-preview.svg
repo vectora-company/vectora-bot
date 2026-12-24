@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="840" aria-label="Vectora Bot — agente self-hosted nos seus canais" viewBox="0 0 1600 840">
+  <defs>
+    <linearGradient id="preview-bg" x1="0" x2="1600" y1="0" y2="840" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#101827"/>
+      <stop offset="1" stop-color="#342044"/>
+    </linearGradient>
+    <linearGradient id="logo-ring" x1="116" x2="632" y1="178" y2="695" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e1a5ff"/>
+      <stop offset="1" stop-color="#982ff0"/>
+    </linearGradient>
+    <radialGradient id="logo-bg" cx="50%" cy="40%" r="65%">
+      <stop stop-color="#322143"/>
+      <stop offset="1" stop-color="#110c1c"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#preview-bg)" d="M0 0h1600v840H0z"/>
+  <circle cx="350" cy="420" r="258" fill="url(#logo-bg)" stroke="url(#logo-ring)" stroke-width="3"/>
+  <image width="360" height="342" x="170" y="199" href="symbol.svg"/>
+  <text x="680" y="370" fill="#f4f3f7" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="96" font-weight="700">Vectora Bot</text>
+  <text x="687" y="448" fill="#c265f4" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="42" font-weight="500">Self-hosted agent in your channels</text>
+  <text x="687" y="516" fill="#c8c9d2" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="42" font-weight="400">Your model. Your infrastructure.</text>
+</svg>

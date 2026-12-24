@@ -26,6 +26,21 @@ async function login(base: string) {
 }
 
 describe("control panel", () => {
+  it("serves the logo and its separate symbol asset", async () => {
+    const base = await setup();
+    const logo = await fetch(`${base}/assets/logo.svg`);
+    const symbol = await fetch(`${base}/assets/symbol.svg`);
+
+    expect(logo.status).toBe(200);
+    expect(logo.headers.get("content-type")).toContain("image/svg+xml");
+    expect(await logo.text()).toContain('href="symbol.svg"');
+    expect(symbol.status).toBe(200);
+    expect(symbol.headers.get("content-type")).toContain("image/svg+xml");
+    const source = await symbol.text();
+    expect(source).toContain("M11.2 24c1.6-3.9 5.1-3.9 6.7 0");
+    expect(source).toContain("M12.7 34.5h8.1");
+  });
+
   it("creates a local browser session without asking for tokens", async () => {
     const base = await setup();
     expect((await fetch(`${base}/api/status`)).status).toBe(401);
