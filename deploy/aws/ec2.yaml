@@ -71,9 +71,18 @@ Resources:
                 Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vectora-bot/production/*
+              - Sid: WriteGeneratedBotParameters
+                # deploy-instance.sh generates the 9Router secrets on
+                # first boot and writes them back as SecureString.
+                Effect: Allow
+                Action: ssm:PutParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vectora-bot/production/*
               - Sid: DecryptBotParameters
                 Effect: Allow
-                Action: kms:Decrypt
+                Action:
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
                 Resource: "*"
                 Condition:
                   StringEquals:

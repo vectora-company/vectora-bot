@@ -1,3 +1,11 @@
 {$BOT_DOMAIN} {
 	reverse_proxy bot:3000
 }
+
+# Dashboard do 9Router em hostname próprio: o app (Next.js) não suporta
+# base path, então /9router/* quebraria os assets. O hostname é derivado
+# do Elastic IP via sslip.io (9router.<ip-dashed>.sslip.io). A proteção é
+# a senha do próprio 9Router (INITIAL_PASSWORD forte vinda do SSM).
+{$NINEROUTER_DOMAIN} {
+	reverse_proxy 9router:20128
+}

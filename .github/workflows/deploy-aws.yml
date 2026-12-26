@@ -5,6 +5,16 @@ name: Deploy AWS (self-hosted)
 # that, mirroring the AbilitySystem Nakama workflow.
 on:
   workflow_dispatch:
+    inputs:
+      engine_rev:
+        description: "Engine revision to embed (empty = ENGINE_REV pinned in the Dockerfile)"
+        required: false
+        type: string
+      ninerouter_tag:
+        description: "9Router image tag to deploy"
+        required: false
+        default: latest
+        type: string
 
 permissions:
   contents: read
@@ -27,6 +37,8 @@ jobs:
       ECR_REPOSITORY: ${{ vars.AWS_ECR_REPOSITORY }}
       AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
       BOT_DOMAIN: ${{ vars.BOT_DOMAIN }}
+      ENGINE_REV_INPUT: ${{ inputs.engine_rev }}
+      NINEROUTER_TAG: ${{ inputs.ninerouter_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -57,13 +69,24 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$REGISTRY" || { echo "Missing ECR registry" >&2; exit 1; }
-          image_uri="$REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA"
-          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=$GITHUB_SHA" >/dev/null 2>&1; then
+          # Engine ships embedded in the bot image (binding pinned by
+          # ENGINE_REV in the Dockerfile). Updating the Engine = bump
+          # ENGINE_REV (and ci.yml) and rerun this workflow, or pass
+          # engine_rev here for a one-off build; the image tag carries
+          # the revision so an immutable tag is never reused wrongly.
+          image_tag="$GITHUB_SHA"
+          build_args=()
+          if [ -n "$ENGINE_REV_INPUT" ]; then
+            image_tag="$GITHUB_SHA-engine-${ENGINE_REV_INPUT:0:12}"
+            build_args=(--build-arg "ENGINE_REV=$ENGINE_REV_INPUT")
+          fi
+          image_uri="$REGISTRY/$ECR_REPOSITORY:$image_tag"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=$image_tag" >/dev/null 2>&1; then
             echo "Reusing immutable bot image $image_uri"
           else
-            docker build --platform linux/amd64 --file Dockerfile --tag "$image_uri" .
+            docker build --platform linux/amd64 --file Dockerfile "${build_args[@]}" --tag "$image_uri" .
             if ! docker push "$image_uri"; then
-              if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=$GITHUB_SHA" >/dev/null 2>&1; then
+              if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=$image_tag" >/dev/null 2>&1; then
                 echo "Another deploy published the immutable image $image_uri; reusing it."
               else
                 exit 1
@@ -75,7 +98,7 @@ jobs:
           remote_script="set -eu
           printf '%s' '$script_payload' | base64 -d > /tmp/vectora-bot-bootstrap.sh
           chmod 700 /tmp/vectora-bot-bootstrap.sh
-          AWS_REGION='$AWS_REGION' IMAGE_URI='$image_uri' GIT_SHA='$GITHUB_SHA' bash /tmp/vectora-bot-bootstrap.sh"
+          AWS_REGION='$AWS_REGION' IMAGE_URI='$image_uri' GIT_SHA='$GITHUB_SHA' NINEROUTER_IMAGE='decolua/9router:$NINEROUTER_TAG' bash /tmp/vectora-bot-bootstrap.sh"
           parameters="$(jq -cn --arg script "$remote_script" '{commands: [$script]}')"
           command_id="$(aws ssm send-command \
             --instance-ids "$EC2_INSTANCE_ID" \
@@ -93,6 +116,8 @@ jobs:
                 hostname="$(printf '%s\n' "$output" | sed -n 's/^BOT_HOSTNAME=//p' | tail -n 1)"
                 test -n "$hostname" || { echo "Deploy did not report BOT_HOSTNAME" >&2; exit 1; }
                 echo "hostname=$hostname" >> "$GITHUB_OUTPUT"
+                ninerouter_hostname="$(printf '%s\n' "$output" | sed -n 's/^NINEROUTER_HOSTNAME=//p' | tail -n 1)"
+                echo "ninerouter_hostname=$ninerouter_hostname" >> "$GITHUB_OUTPUT"
                 exit 0
                 ;;
               Failed|Cancelled|TimedOut)
@@ -109,6 +134,7 @@ jobs:
         shell: bash
         env:
           DEPLOYED_HOSTNAME: ${{ steps.deploy.outputs.hostname }}
+          NINEROUTER_HOSTNAME: ${{ steps.deploy.outputs.ninerouter_hostname }}
         run: |
           set -euo pipefail
           # BOT_DOMAIN is optional: without a custom domain the instance
@@ -118,6 +144,7 @@ jobs:
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error --max-time 10 "https://${domain}/healthz" >/dev/null; then
               echo "Vectora Bot is healthy at https://${domain}"
+              echo "9Router dashboard: https://${NINEROUTER_HOSTNAME} (login password: SSM /vectora-bot/production/NINEROUTER_INITIAL_PASSWORD)"
               exit 0
             fi
             if (( attempt < 30 )); then sleep 10; fi

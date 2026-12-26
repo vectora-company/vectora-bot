@@ -37,4 +37,4 @@ for required_file in deploy-instance.sh docker-compose.aws.yml Caddyfile; do
   }
 done
 install -m 700 "$bundle_dir/deploy-instance.sh" "$app_dir/deploy-instance.sh"
-AWS_REGION="$AWS_REGION" "$app_dir/deploy-instance.sh" "$IMAGE_URI" "$bundle_dir"
+AWS_REGION="$AWS_REGION" NINEROUTER_IMAGE="${NINEROUTER_IMAGE:-decolua/9router:latest}" "$app_dir/deploy-instance.sh" "$IMAGE_URI" "$bundle_dir"
