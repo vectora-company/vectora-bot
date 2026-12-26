@@ -29,7 +29,8 @@ neste deploy.
    - Eventos: `pull_request`, `issue_comment`,
      `pull_request_review_comment`, `check_run`.
    - Webhook: `https://<domínio-do-bot>/webhooks/github`, com segredo.
-5. **SSM Parameter Store** em `/vectora-bot/production/`:
+5. **SSM Parameter Store** em `/vectora-bot/production/` (lista completa
+   com exemplos em [`.env.example`](.env.example)):
    - SecureString: `VECTORA_GITHUB_WEBHOOK_SECRET`,
      `VECTORA_GITHUB_PRIVATE_KEY` (PEM do App, conteúdo inteiro) e
      `VECTORA_ENGINE_API_KEY` (se o endpoint do modelo exigir).
