@@ -25,6 +25,9 @@ FROM node:24-bookworm-slim
 ENV NODE_ENV=production VECTORA_WEBHOOK_HOST=0.0.0.0 VECTORA_WEBHOOK_PORT=3000 VECTORA_BOT_DB_PATH=/data/vectora-bot.sqlite VECTORA_BOT_CONFIG_PATH=/data/vectora-bot.json
 WORKDIR /app
 COPY --from=build /workspace/vectora-bot/.vectora-build/vectora-bot/ /app/
+# AWS deploy assets travel inside the immutable image; the EC2 bootstrap
+# extracts them from the image it is about to run (deploy/aws/README.md).
+COPY deploy/aws/deploy-instance.sh deploy/aws/docker-compose.aws.yml deploy/aws/Caddyfile /opt/vectora-bot/deploy-assets/
 RUN mkdir /data && chown node:node /data
 USER node
 EXPOSE 3000

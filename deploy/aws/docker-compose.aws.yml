@@ -1,0 +1,75 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  bot:
+    image: ${VECTORA_BOT_IMAGE:?VECTORA_BOT_IMAGE is required}
+    restart: unless-stopped
+    command: ["serve"]
+    depends_on:
+      - 9router
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - .env
+    environment:
+      VECTORA_WEBHOOK_HOST: 0.0.0.0
+      VECTORA_WEBHOOK_PORT: "3000"
+      VECTORA_BOT_DB_PATH: /data/vectora-bot.sqlite
+      VECTORA_BOT_CONFIG_PATH: /data/vectora-bot.json
+      VECTORA_GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
+      # Engine (binding embutido na imagem) fala com o 9Router na rede
+      # interna do Compose. http aqui nunca sai da instância; o opt-in é
+      # exigido pelo Bot para provider http não-loopback.
+      VECTORA_ENGINE_BASE_URL: ${VECTORA_ENGINE_BASE_URL:-http://9router:20128/v1}
+      VECTORA_ALLOW_INSECURE_PROVIDER: "true"
+    volumes:
+      - bot_data:/data
+      - ./github-app.pem:/run/secrets/github-app.pem:ro
+    logging: *default-logging
+
+  # 9Router: proxy OpenAI-compatível self-hosted (dashboard + /v1).
+  # Porta publicada só em loopback; acesso externo é via Caddy (HTTPS,
+  # hostname próprio) e o Bot usa a rede interna do Compose.
+  9router:
+    image: ${NINEROUTER_IMAGE:-decolua/9router:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:20128:20128"
+    env_file:
+      - .env.9router
+    environment:
+      DATA_DIR: /app/data
+      PORT: "20128"
+      HOSTNAME: 0.0.0.0
+      REQUIRE_API_KEY: "true"
+    volumes:
+      - ninerouter_data:/app/data
+    logging: *default-logging
+
+  caddy:
+    image: docker.io/library/caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      - bot
+      - 9router
+    environment:
+      BOT_DOMAIN: ${BOT_DOMAIN:?deploy-instance.sh derives BOT_DOMAIN (sslip.io from the Elastic IP when no custom domain is set)}
+      NINEROUTER_DOMAIN: ${NINEROUTER_DOMAIN:?deploy-instance.sh derives NINEROUTER_DOMAIN (9router.<sslip.io hostname>)}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *default-logging
+
+volumes:
+  bot_data:
+  ninerouter_data:
+  caddy_data:
+  caddy_config:
