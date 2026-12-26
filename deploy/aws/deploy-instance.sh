@@ -27,7 +27,7 @@ env_file="$app_dir/.env"
 : > "$env_file"
 
 # Required parameters: fail before touching the running stack if missing.
-for name in BOT_DOMAIN VECTORA_GITHUB_APP_ID VECTORA_GITHUB_WEBHOOK_SECRET \
+for name in VECTORA_GITHUB_APP_ID VECTORA_GITHUB_WEBHOOK_SECRET \
   VECTORA_GITHUB_REPOSITORIES VECTORA_GITHUB_INSTALLATIONS \
   VECTORA_ENGINE_BASE_URL VECTORA_ENGINE_MODEL; do
   value="$(get_parameter "$name")"
@@ -52,6 +52,25 @@ for name in VECTORA_GITHUB_BOT_LOGIN VECTORA_ENGINE_API_KEY \
   fi
 done
 
+# BOT_DOMAIN is optional. Without a custom domain, derive a hostname from
+# the public IPv4 (the Elastic IP) via sslip.io so Caddy can still get a
+# public Let's Encrypt certificate: GitHub webhooks require valid HTTPS
+# and a bare IP cannot get a public certificate.
+bot_domain="$(get_optional_parameter BOT_DOMAIN)"
+if [[ -z "$bot_domain" || "$bot_domain" == "None" ]]; then
+  imds_token="$(curl --fail --silent --max-time 5 -X PUT \
+    -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
+    http://169.254.169.254/latest/api/token)"
+  public_ip="$(curl --fail --silent --max-time 5 \
+    -H "X-aws-ec2-metadata-token: $imds_token" \
+    http://169.254.169.254/latest/meta-data/public-ipv4)"
+  [[ "$public_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "Could not determine public IPv4 from instance metadata: $public_ip" >&2
+    exit 1
+  }
+  bot_domain="${public_ip//./-}.sslip.io"
+fi
+printf 'BOT_DOMAIN=%s\n' "$bot_domain" >> "$env_file"
 printf 'VECTORA_BOT_IMAGE=%s\n' "$image_uri" >> "$env_file"
 chmod 600 "$env_file"
 
@@ -103,6 +122,7 @@ for attempt in $(seq 1 60); do
   if curl --fail --silent --max-time 5 http://127.0.0.1:3000/healthz >/dev/null; then
     docker compose --env-file .env -f compose.yml ps
     docker image prune -f
+    echo "BOT_HOSTNAME=$bot_domain"
     exit 0
   fi
   if ((attempt == 60)); then

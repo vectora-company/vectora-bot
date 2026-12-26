@@ -84,7 +84,7 @@ Resources:
 Outputs:
   GitHubDeployRoleArn:
     Value: !GetAtt GitHubDeployRole.Arn
-    Description: Set this as the GitHub Actions secret AWS_DEPLOY_ROLE_ARN.
+    Description: Set this as the GitHub Actions variable AWS_DEPLOY_ROLE_ARN in the production environment.
   EcrRepositoryName:
     Value: !Ref BotRuntimeRepository
     Description: Set this as the GitHub Actions variable AWS_ECR_REPOSITORY.

@@ -23,7 +23,7 @@ services:
     depends_on:
       - bot
     environment:
-      BOT_DOMAIN: ${BOT_DOMAIN:?Set /vectora-bot/production/BOT_DOMAIN in SSM}
+      BOT_DOMAIN: ${BOT_DOMAIN:?deploy-instance.sh derives BOT_DOMAIN (sslip.io from the Elastic IP when no custom domain is set)}
     ports:
       - "80:80"
       - "443:443"

@@ -10,8 +10,11 @@ Parameters:
     Description: Public subnet in a VPC with internet access for SSM and ECR.
   BotDomain:
     Type: String
-    Default: bot.brunosrz.com
-    Description: DNS hostname that resolves to the Elastic IP allocated by this stack.
+    Default: ""
+    Description: >-
+      Optional custom DNS hostname resolving to the Elastic IP. Leave empty
+      to run without a custom domain: the hostname is derived from the
+      Elastic IP via sslip.io (see the SslipHostname output).
   InstanceType:
     Type: String
     Default: t3.small
@@ -19,6 +22,9 @@ Parameters:
   EcrRepositoryName:
     Type: String
     Default: vectora-bot
+
+Conditions:
+  HasBotDomain: !Not [!Equals [!Ref BotDomain, ""]]
 
 Resources:
   BotSecurityGroup:
@@ -97,6 +103,7 @@ Resources:
 
   BotDomainParameter:
     Type: AWS::SSM::Parameter
+    Condition: HasBotDomain
     Properties:
       Name: /vectora-bot/production/BOT_DOMAIN
       Type: String
@@ -159,8 +166,26 @@ Outputs:
     Description: Set this as the GitHub Actions variable AWS_EC2_INSTANCE_ID.
     Value: !Ref BotInstance
   PublicIp:
-    Description: Stable Elastic IP; create an A record for BotDomain pointing here.
+    Description: Stable Elastic IP of the bot instance.
     Value: !Ref BotElasticIp
+  SslipHostname:
+    Description: >-
+      Hostname derived from the Elastic IP via sslip.io. Without a custom
+      domain this is the public hostname Caddy serves (Let's Encrypt needs
+      a name; a bare IP cannot get a public certificate).
+    Value:
+      Fn::Join:
+        - ""
+        - - Fn::Join: ["-", Fn::Split: [".", !Ref BotElasticIp]]
+          - ".sslip.io"
   BotEndpoint:
-    Description: GitHub App webhook base URL.
-    Value: !Sub https://${BotDomain}
+    Description: GitHub App webhook base URL (custom domain if set, otherwise the sslip.io hostname).
+    Value:
+      Fn::If:
+        - HasBotDomain
+        - !Sub https://${BotDomain}
+        - Fn::Join:
+            - ""
+            - - "https://"
+              - Fn::Join: ["-", Fn::Split: [".", !Ref BotElasticIp]]
+              - ".sslip.io"
