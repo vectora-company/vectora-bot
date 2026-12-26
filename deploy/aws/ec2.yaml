@@ -1,0 +1,166 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Vectora Bot code-review host on Amazon Linux 2023 with SSM, ECR pull, and encrypted EBS.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC that contains the selected public subnet.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Public subnet in a VPC with internet access for SSM and ECR.
+  BotDomain:
+    Type: String
+    Default: bot.brunosrz.com
+    Description: DNS hostname that resolves to the Elastic IP allocated by this stack.
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.micro, t3.small, t3.medium]
+  EcrRepositoryName:
+    Type: String
+    Default: vectora-bot
+
+Resources:
+  BotSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Vectora Bot webhook endpoint.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP challenge and HTTPS redirect for Caddy.
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: TLS endpoint for GitHub webhooks.
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: vectora-bot
+
+  BotRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: BotRuntimeSecretsAndImagePull
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadBotParameters
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vectora-bot/production/*
+              - Sid: DecryptBotParameters
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub ssm.${AWS::Region}.${AWS::URLSuffix}
+                  StringLike:
+                    kms:EncryptionContext:PARAMETER_ARN: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vectora-bot/production/*
+              - Sid: PullRuntimeImage
+                Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PullVectoraBotRepository
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${EcrRepositoryName}
+      Tags:
+        - Key: Name
+          Value: vectora-bot
+
+  BotInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref BotRole]
+
+  BotDomainParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /vectora-bot/production/BOT_DOMAIN
+      Type: String
+      Value: !Ref BotDomain
+      Description: Public hostname served by Caddy for the Vectora Bot webhook.
+
+  BotInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}"
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref BotInstanceProfile
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: !Ref SubnetId
+          GroupSet: [!Ref BotSecurityGroup]
+          AssociatePublicIpAddress: false
+          DeleteOnTermination: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 20
+            Encrypted: true
+            DeleteOnTermination: true
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euo pipefail
+          dnf install -y docker awscli-2
+          systemctl enable --now docker
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          curl --fail --silent --show-error --location \
+            https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64 \
+            --output /usr/local/lib/docker/cli-plugins/docker-compose
+          echo 'cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359  /usr/local/lib/docker/cli-plugins/docker-compose' | sha256sum --check
+          chmod 755 /usr/local/lib/docker/cli-plugins/docker-compose
+          mkdir -p /opt/vectora-bot
+          chmod 755 /opt/vectora-bot
+      Tags:
+        - Key: Name
+          Value: vectora-bot
+        - Key: Project
+          Value: VectoraBot
+
+  BotElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref BotInstance
+      Tags:
+        - Key: Name
+          Value: vectora-bot
+
+Outputs:
+  InstanceId:
+    Description: Set this as the GitHub Actions variable AWS_EC2_INSTANCE_ID.
+    Value: !Ref BotInstance
+  PublicIp:
+    Description: Stable Elastic IP; create an A record for BotDomain pointing here.
+    Value: !Ref BotElasticIp
+  BotEndpoint:
+    Description: GitHub App webhook base URL.
+    Value: !Sub https://${BotDomain}

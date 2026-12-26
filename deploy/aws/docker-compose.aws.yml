@@ -1,0 +1,38 @@
+services:
+  bot:
+    image: ${VECTORA_BOT_IMAGE:?VECTORA_BOT_IMAGE is required}
+    restart: unless-stopped
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - .env
+    environment:
+      VECTORA_WEBHOOK_HOST: 0.0.0.0
+      VECTORA_WEBHOOK_PORT: "3000"
+      VECTORA_BOT_DB_PATH: /data/vectora-bot.sqlite
+      VECTORA_BOT_CONFIG_PATH: /data/vectora-bot.json
+      VECTORA_GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
+    volumes:
+      - bot_data:/data
+      - ./github-app.pem:/run/secrets/github-app.pem:ro
+
+  caddy:
+    image: docker.io/library/caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      - bot
+    environment:
+      BOT_DOMAIN: ${BOT_DOMAIN:?Set /vectora-bot/production/BOT_DOMAIN in SSM}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  bot_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,117 @@
+name: Deploy AWS (self-hosted)
+
+# Manual only until the first deploy passes with the production environment
+# configured (see deploy/aws/README.md). Add a push trigger on main after
+# that, mirroring the AbilitySystem Nakama workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-aws:
+    name: Deploy Vectora Bot to AWS EC2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: vectora-bot-production
+      cancel-in-progress: false
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EC2_INSTANCE_ID: ${{ vars.AWS_EC2_INSTANCE_ID }}
+      ECR_REPOSITORY: ${{ vars.AWS_ECR_REPOSITORY }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      BOT_DOMAIN: ${{ vars.BOT_DOMAIN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify deployment configuration
+        run: |
+          set -euo pipefail
+          test -n "$AWS_DEPLOY_ROLE_ARN" || { echo "Missing AWS_DEPLOY_ROLE_ARN environment variable" >&2; exit 1; }
+          test -n "$AWS_REGION" || { echo "Missing AWS_REGION variable" >&2; exit 1; }
+          test -n "$ECR_REPOSITORY" || { echo "Missing AWS_ECR_REPOSITORY variable" >&2; exit 1; }
+          test -n "$EC2_INSTANCE_ID" || { echo "Missing AWS_EC2_INSTANCE_ID variable" >&2; exit 1; }
+          test -n "$BOT_DOMAIN" || { echo "Missing BOT_DOMAIN variable" >&2; exit 1; }
+
+      - name: Configure AWS credentials through OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2.2.1
+
+      - name: Build, distribute, and deploy the immutable bot image
+        shell: bash
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY" || { echo "Missing ECR registry" >&2; exit 1; }
+          image_uri="$REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=$GITHUB_SHA" >/dev/null 2>&1; then
+            echo "Reusing immutable bot image $image_uri"
+          else
+            docker build --platform linux/amd64 --file Dockerfile --tag "$image_uri" .
+            if ! docker push "$image_uri"; then
+              if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=$GITHUB_SHA" >/dev/null 2>&1; then
+                echo "Another deploy published the immutable image $image_uri; reusing it."
+              else
+                exit 1
+              fi
+            fi
+          fi
+
+          script_payload="$(base64 -w0 deploy/aws/bootstrap-instance.sh)"
+          remote_script="set -eu
+          printf '%s' '$script_payload' | base64 -d > /tmp/vectora-bot-bootstrap.sh
+          chmod 700 /tmp/vectora-bot-bootstrap.sh
+          AWS_REGION='$AWS_REGION' IMAGE_URI='$image_uri' GIT_SHA='$GITHUB_SHA' bash /tmp/vectora-bot-bootstrap.sh"
+          parameters="$(jq -cn --arg script "$remote_script" '{commands: [$script]}')"
+          command_id="$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "Vectora Bot ${GITHUB_SHA}" \
+            --timeout-seconds 1800 \
+            --parameters "$parameters" \
+            --query 'Command.CommandId' --output text)"
+          for attempt in $(seq 1 360); do
+            status="$(aws ssm list-command-invocations --command-id "$command_id" --details --query 'CommandInvocations[0].Status' --output text)"
+            case "$status" in
+              Success)
+                aws ssm get-command-invocation --command-id "$command_id" --instance-id "$EC2_INSTANCE_ID" --query StandardOutputContent --output text
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut)
+                aws ssm get-command-invocation --command-id "$command_id" --instance-id "$EC2_INSTANCE_ID" --output json
+                exit 1
+                ;;
+            esac
+            if (( attempt < 360 )); then sleep 5; fi
+          done
+          echo "Timed out waiting for SSM deployment command $command_id" >&2
+          exit 1
+
+      - name: Verify public bot health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          domain="${BOT_DOMAIN:?Missing BOT_DOMAIN environment variable}"
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 10 "https://${domain}/healthz" >/dev/null; then
+              echo "Vectora Bot is healthy at https://${domain}"
+              exit 0
+            fi
+            if (( attempt < 30 )); then sleep 10; fi
+          done
+          echo "Vectora Bot did not become healthy at https://${domain}/healthz" >&2
+          exit 1
