@@ -9,9 +9,12 @@ const units={
 };
 const pageUnit={persona:"persona",provider:"models",integrationsPage:"channels",
  repositoriesPage:"repositories",policy:"policy"};
-const pages=Object.fromEntries(viewDefinitions.map(view=>
- [view.id,[labels[view.title],labels[view.description]]]));
-pages.morePage=[labels.more,labels.general_desc];
+function buildPages(){
+ return Object.assign(Object.fromEntries(viewDefinitions.map(view=>
+  [view.id,[labels[view.title],labels[view.description]]])),
+  {morePage:[labels.more,labels.general_desc]});
+}
+let pages=buildPages();
 const drafts={}, busy=new Set();
 const clone=x=>structuredClone(x);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -130,10 +133,10 @@ $("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&innerWidth>768){
  e.preventDefault();if(!dialog.open)openSearch();
 }});
-const groups=[...new Set(viewDefinitions.filter(v=>!v.primary).map(v=>v.mobileGroup))]
- .map(group=>[labels[group],viewDefinitions.filter(v=>!v.primary&&v.mobileGroup===group).map(v=>v.id)]);
 function renderMore(){
  const box=$("morePage");box.replaceChildren();
+ const groups=[...new Set(viewDefinitions.filter(v=>!v.primary).map(v=>v.mobileGroup))]
+  .map(group=>[labels[group],viewDefinitions.filter(v=>!v.primary&&v.mobileGroup===group).map(v=>v.id)]);
  for(const [name,keys] of groups){
   const card=document.createElement("div");card.className="card";
   const h=document.createElement("h2");h.textContent=name;card.append(h);
@@ -327,7 +330,7 @@ async function changeLocale(locale,persist=true){
   document.querySelectorAll("[title],[placeholder],[aria-label]").forEach(el=>{
    for(const attr of ["title","placeholder","aria-label"]){const v=el.getAttribute(attr);if(replacements.has(v))el.setAttribute(attr,replacements.get(v))}
   });
-  labels=next;document.documentElement.lang=locale;$("locale").value=locale;
+  labels=next;pages=buildPages();document.documentElement.lang=locale;$("locale").value=locale;
   if(persist)try{localStorage.setItem("vectora-panel-locale",locale)}catch{}
   renderMore();filterSidebar();navigate(page);
  }catch(e){notice(e.message)}

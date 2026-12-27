@@ -72,7 +72,7 @@ describe("Engine path resolution", () => {
 
   it("falls back to the bundled binding of a standalone package", () => {
     const root = fixture();
-    const bundled = join(root, "node_modules", "@vectora", "engine");
+    const bundled = join(root, "node_modules", "@vectora-ai", "engine");
     mkdirSync(join(bundled, "native"), { recursive: true });
     mkdirSync(join(bundled, "dist"), { recursive: true });
     writeFileSync(join(bundled, "package.json"), JSON.stringify({ name: "@vectora-ai/engine" }));

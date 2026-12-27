@@ -66,7 +66,7 @@ export function engineCandidates(
   const sibling = siblingEngineRoot(root);
   candidates.push({ source: "sibling", root: sibling, bindingDir: bindingDirFor(sibling) });
   // Standalone packages carry their own native binding.
-  const bundled = join(root, "node_modules", "@vectora", "engine");
+  const bundled = join(root, "node_modules", "@vectora-ai", "engine");
   candidates.push({ source: "bundled", root: bundled, bindingDir: bundled });
   return candidates;
 }
