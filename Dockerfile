@@ -12,7 +12,7 @@ WORKDIR /workspace
 # SHA together with ENGINE_REV in .github/workflows/ci.yml when Engine main
 # passes binding and runtime conformance tests.
 ARG ENGINE_REV=697e4548665a339e514f44f3230d3e237daa2757
-ARG ENGINE_REPO=https://github.com/vectora-company/engine.git
+ARG ENGINE_REPO=https://github.com/vectora-workspace-ai/engine.git
 RUN git init engine && cd engine && git remote add origin "${ENGINE_REPO}" \
     && git fetch --depth 1 origin "${ENGINE_REV}" && git checkout --detach FETCH_HEAD
 RUN npm --prefix engine/bindings/typescript install --ignore-scripts --no-audit --no-fund --package-lock=false \

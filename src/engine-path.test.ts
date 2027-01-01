@@ -90,7 +90,7 @@ describe("Engine path resolution", () => {
     expect(resolveEngine({}, botRoot)).toBeNull();
     const hint = engineSetupHint(null, botRoot);
     expect(hint).toContain(join(workspace, "engine"));
-    expect(hint).toContain("git clone https://github.com/vectora-company/engine.git ../engine");
+    expect(hint).toContain("git clone https://github.com/vectora-workspace-ai/engine.git ../engine");
     expect(hint).toContain("VECTORA_ENGINE_PATH");
     expect(hint).not.toContain("postinstall");
     expect(hint).not.toContain("setup-engine");

@@ -124,7 +124,7 @@ export class DiscordChannel implements ChannelAdapter {
         headers: {
           Authorization: `Bot ${this.options.botToken}`,
           "Content-Type": "application/json",
-          "User-Agent": "VectoraBot (https://github.com/vectora-company/vectora-bot, 0.1.0)",
+          "User-Agent": "VectoraBot (https://github.com/vectora-workspace-ai/vectora-bot, 0.1.0)",
           ...Object.fromEntries(new Headers(init.headers)),
         },
       });
