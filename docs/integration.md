@@ -24,8 +24,8 @@ workspace/
 ```
 
 ```bash
-git clone https://github.com/vectora-company/engine.git
-git clone https://github.com/vectora-company/vectora-bot.git
+git clone https://github.com/vectora-workspace-ai/engine.git
+git clone https://github.com/vectora-workspace-ai/vectora-bot.git
 npm --prefix engine/bindings/typescript install --ignore-scripts
 npm --prefix engine/bindings/typescript run build
 cd vectora-bot
@@ -188,7 +188,7 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: vectora-company/vectora-bot/.github/actions/review@<full-commit-sha>
+      - uses: vectora-workspace-ai/vectora-bot/.github/actions/review@<full-commit-sha>
         with:
           endpoint: ${{ vars.VECTORA_BOT_URL }}
           token: ${{ secrets.VECTORA_REVIEW_TOKEN }}

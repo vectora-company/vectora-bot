@@ -6,11 +6,11 @@
   "author": "Bruno Soares <kaffyn.tech@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vectora-company/vectora-bot.git"
+    "url": "git+https://github.com/vectora-workspace-ai/vectora-bot.git"
   },
   "homepage": "https://docs.vectora.company/pt/vectora-bot/",
   "bugs": {
-    "url": "https://github.com/vectora-company/vectora-bot/issues"
+    "url": "https://github.com/vectora-workspace-ai/vectora-bot/issues"
   },
   "keywords": [
     "ai-agent",

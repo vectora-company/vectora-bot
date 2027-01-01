@@ -60,7 +60,7 @@ ${renderSidebar()}
 <hr class="menu-divider">
 <button class="menu-item" id="preferences">${panelIcon("Settings2")} ${t("preferences")}</button>
 <a class="menu-item" href="https://docs.vectora.company/pt/vectora-bot/" target="_blank" rel="noopener noreferrer">${panelIcon("BookOpen")} ${t("documentation")} ↗</a>
-<a class="menu-item" href="https://github.com/vectora-company/vectora-bot/issues" target="_blank" rel="noopener noreferrer">${panelIcon("LifeBuoy")} ${t("support")} ↗</a>
+<a class="menu-item" href="https://github.com/vectora-workspace-ai/vectora-bot/issues" target="_blank" rel="noopener noreferrer">${panelIcon("LifeBuoy")} ${t("support")} ↗</a>
 <hr class="menu-divider">
 <button class="menu-item" id="signOut">${panelIcon("LogOut")} ${t("logout")}</button>
 </div>

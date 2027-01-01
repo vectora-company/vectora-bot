@@ -27,7 +27,7 @@ O diferencial é liberdade:
   configurados pelo operador, na instância dele.
 
 A lógica reutilizável de runtime de IA vive na
-[Vectora Engine](https://github.com/vectora-company/engine) (Rust), consumida
+[Vectora Engine](https://github.com/vectora-workspace-ai/engine) (Rust), consumida
 pelo binding TypeScript `@vectora-ai/engine`, feito para o Bot. O Bot é o host:
 adapters de canal, sessões, execução de ferramentas, filas, publicação e
 configuração do operador. A arquitetura e as fases de recuperação da parte de
@@ -50,8 +50,8 @@ workspace/
 ```
 
 ```bash
-git clone https://github.com/vectora-company/engine.git
-git clone https://github.com/vectora-company/vectora-bot.git
+git clone https://github.com/vectora-workspace-ai/engine.git
+git clone https://github.com/vectora-workspace-ai/vectora-bot.git
 # Engine na revisão compatível fixada (ENGINE_REV da CI e do Dockerfile):
 git -C engine checkout "$(grep -oE 'ENGINE_REV: [0-9a-f]{40}' vectora-bot/.github/workflows/ci.yml | cut -d' ' -f2)"
 

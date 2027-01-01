@@ -112,7 +112,7 @@ export function engineSetupHint(
   const sibling = siblingEngineRoot(root);
   if (!resolved) {
     return `Vectora Engine not found. Clone it beside the Bot at ${sibling} ` +
-      "(git clone https://github.com/vectora-company/engine.git ../engine), " +
+      "(git clone https://github.com/vectora-workspace-ai/engine.git ../engine), " +
       "build its TypeScript binding " +
       "(npm --prefix ../engine/bindings/typescript install --ignore-scripts && " +
       "npm --prefix ../engine/bindings/typescript run build; requires Rust/Cargo " +
