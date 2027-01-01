@@ -150,8 +150,9 @@ ${vectoraStack("accountPage", section("account", `
 <div id="accountLogin" class="space-y-3">
 ${field("email", '<input id="accountEmail" type="email">')}
 ${field("password", '<input id="accountPassword" type="password">')}
-<div class="flex flex-wrap gap-2">${vectoraButton(t("account_login"), "accountConnect")}
-${vectoraButton(t("account_self_hosted"), "accountSkip", "ghost")}</div></div>
+<div class="flex flex-wrap gap-2">${vectoraButton(t("account_login"), "accountConnect")}</div>
+${field("account_token", '<input id="accountToken" type="password" autocomplete="off">')}
+<div class="flex flex-wrap gap-2">${vectoraButton(t("account_token_login"), "accountTokenConnect", "outline")}</div></div>
 ${vectoraButton(t("account_disconnect"), "accountDisconnect", "outline", true)}`))}
 
 <section data-view="integrationsPage" hidden>
@@ -165,6 +166,18 @@ ${mobileNav}</nav>
 <div class="save-bar" id="saveBar" hidden><span id="pendingLabel"></span>
 ${vectoraButton(t("discard"), "discard", "outline")}${vectoraButton(t("save"), "save")}</div>
 
+<div id="wizard" hidden role="dialog" aria-modal="true" aria-labelledby="wizardTitle" class="lock-screen"><div class="card wizard-card">
+<div class="brand"><img src="/assets/logo.svg" alt="">Vectora Bot</div>
+<h1 id="wizardTitle">${t("wizard_title")}</h1>
+<p class="text-sm text-muted-foreground">${t("wizard_desc")}</p>
+${field("email", '<input id="wizardEmail" type="email" autocomplete="username">')}
+${field("password", '<input id="wizardPassword" type="password" autocomplete="current-password">')}
+${vectoraButton(t("account_login"), "wizardConnect")}
+<p class="wizard-or">${t("wizard_or")}</p>
+${field("account_token", '<input id="wizardToken" type="password" autocomplete="off">')}
+${vectoraButton(t("account_token_login"), "wizardTokenConnect", "outline")}
+<p id="wizardError" role="alert" class="text-sm" style="color:var(--destructive,#dc2626)"></p>
+</div></div>
 <div id="locked" hidden role="dialog" aria-modal="true" class="lock-screen"><div class="card">
 <p>${t("signed_out")}</p><button class="action" id="reconnect">${t("reconnect")}</button></div></div>
 <dialog id="searchDialog"><input id="searchInput" placeholder="${t("search_page")}" aria-label="${t("search_page")}"><div id="searchResults"></div></dialog>

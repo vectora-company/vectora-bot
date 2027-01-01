@@ -74,13 +74,12 @@
   "disabled": "deshabilitado",
   "clear_override": "Borrar configuración específica",
   "account": "Cuenta Vectora",
-  "account_desc": "Conecta tu cuenta Vectora o sigue self-hosted.",
+  "account_desc": "La cuenta Vectora es obligatoria: establece la conexión segura entre el Bot y Vectora Services para que las integraciones funcionen.",
   "integrations": "Integraciones",
   "integrations_desc": "Las mismas integraciones de Vectora, conectadas en esta instancia.",
   "account_login": "Iniciar sesión en Vectora",
   "account_connected": "Cuenta conectada",
   "account_disconnect": "Desconectar cuenta",
-  "account_self_hosted": "Continuar self-hosted",
   "email": "Email",
   "password": "Contraseña",
   "connect": "Conectar",
@@ -194,5 +193,10 @@
   "surface_terminal": "Terminal",
   "surface_network": "Red",
   "surface_background": "Tareas en segundo plano",
-  "surface_connectors": "Conectores externos"
+  "surface_connectors": "Conectores externos",
+  "account_token_login": "Iniciar sesión con token",
+  "account_token": "Token Vectora",
+  "wizard_title": "Cuenta Vectora obligatoria",
+  "wizard_desc": "Inicia sesión en tu cuenta Vectora para usar el Bot. La cuenta establece la conexión segura con Vectora Services, necesaria para que las integraciones funcionen correctamente.",
+  "wizard_or": "o"
 }
