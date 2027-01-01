@@ -13,7 +13,7 @@ describe("panel interface", () => {
     expect(() => new Script(html.match(/<script>([\s\S]*?)<\/script>/)![1]!)).not.toThrow();
   });
   it("provides navigation to every settings view without a banner, with account login and integrations", () => {
-    for (const page of ["overview", "persona", "provider", "channelsPage", "repositoriesPage", "accountPage", "integrationsPage", "policy"]) {
+    for (const page of ["overview", "persona", "provider", "repositoriesPage", "accountPage", "integrationsPage", "policy"]) {
       expect(PANEL_HTML).toContain(`data-page="${page}"`);
       expect(PANEL_HTML).toContain(`data-view="${page}"`);
     }
@@ -47,7 +47,7 @@ describe("panel interface", () => {
   });
 
   it("renders each locale with real Unicode and a valid browser script", () => {
-    for (const [locale, title] of [["pt", "Visão geral"], ["en", "Overview"], ["es", "Vista general"]] as const) {
+    for (const [locale, title] of [["pt", "Visão"], ["en", "Overview"], ["es", "Visión"]] as const) {
       const html = renderPanel(locale);
       expect(html).toContain(`<html lang="${locale}">`);
       expect(html).toContain(title);
@@ -63,9 +63,14 @@ describe("panel interface", () => {
 // settings estilo Vectora: seções presentes na página
 import { PANEL_HTML as HTML_SETTINGS } from "./panel-ui.js";
 describe("settings sections", () => {
-  it("has general user providers storage memories", () => {
-    for (const view of ["generalPage","userPage","providersPage","storagePage","memoriesPage"])
+  it("has the layout categories without a memories section", () => {
+    for (const view of ["generalPage","persona","integrationsPage","provider","repositoriesPage","userPage","accountPage","policy"])
       expect(HTML_SETTINGS).toContain(`data-view="${view}"`);
     expect(HTML_SETTINGS).toContain('data-theme-choice="system"');
+    for (const label of ["Monitoramento","Visão","Preferências","Geral","Persona","Integrações","IA e Decision Models","Repositórios","Administração","Usuários","Conta Vectora","Ferramentas","Buscar categoria..."])
+      expect(HTML_SETTINGS).toContain(label);
+    expect(HTML_SETTINGS).not.toContain('data-page="memoriesPage"');
+    expect(HTML_SETTINGS).toContain('id="storageStats"');
+    expect(HTML_SETTINGS).toContain('id="channels"');
   });
 });

@@ -5,7 +5,7 @@
   "search_page": "Buscar página…",
   "monitoring": "Monitoramento",
   "settings": "Configurações",
-  "overview": "Visão geral",
+  "overview": "Visão",
   "overview_desc": "Acompanhe a atividade do seu Bot.",
   "persona": "Persona",
   "persona_desc": "Defina o comportamento e o idioma do agente.",
@@ -96,7 +96,7 @@
   "general_desc": "Preferências da instância, como no settings do Vectora.",
   "providers": "Provedores",
   "providers_desc": "Perfis de provider e ordem de fallback da Engine.",
-  "storage": "Storage",
+  "storage": "Armazenamento",
   "storage_desc": "Banco, arquivos e retenção desta instância.",
   "memories": "Memórias",
   "memories_desc": "Notas que o agente guardou dos usuários.",
@@ -153,5 +153,10 @@
   "media_help": "Deixe em branco para usar a configuração padrão.",
   "provider_profiles_title": "Perfis de provedores",
   "embeddings_title": "Embeddings",
-  "transcription_title": "Transcrição"
+  "transcription_title": "Transcrição",
+  "administration": "Administração",
+  "users": "Usuários",
+  "tools": "Ferramentas",
+  "ai_decision_models": "IA e Decision Models",
+  "search_category": "Buscar categoria..."
 }

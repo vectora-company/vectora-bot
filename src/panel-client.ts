@@ -7,11 +7,14 @@ const units={
  repositories:["repositories","repositoryOverrides"], policy:["rules","language","budgets"],
  user:["user"]
 };
-const pageUnit={persona:"persona",provider:"models",providersPage:"models",channelsPage:"channels",
+const pageUnit={persona:"persona",provider:"models",integrationsPage:"channels",
  repositoriesPage:"repositories",policy:"policy"};
-const pages=Object.fromEntries(viewDefinitions.map(view=>
- [view.id,[labels[view.title],labels[view.description]]]));
-pages.morePage=[labels.more,labels.general_desc];
+function buildPages(){
+ return Object.assign(Object.fromEntries(viewDefinitions.map(view=>
+  [view.id,[labels[view.title],labels[view.description]]])),
+  {morePage:[labels.more,labels.general_desc]});
+}
+let pages=buildPages();
 const drafts={}, busy=new Set();
 const clone=x=>structuredClone(x);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -72,8 +75,7 @@ function navigate(next,focus=false){
  });
  if(snapshot)fillPage();
  updateBar();
- if(next==="storagePage")loadStorage().catch(e=>notice(e.message));
- if(next==="memoriesPage")loadMemories().catch(e=>notice(e.message));
+ if(next==="generalPage")loadStorage().catch(e=>notice(e.message));
  document.querySelector("main")?.scrollTo(0,0);
  document.querySelector("aside nav [aria-current=page]")?.scrollIntoView({block:"nearest"});
  if(focus)$("title").focus({preventScroll:true});
@@ -131,10 +133,10 @@ $("openSearch").onclick=openSearch;$("searchInput").oninput=searchPages;
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&innerWidth>768){
  e.preventDefault();if(!dialog.open)openSearch();
 }});
-const groups=[...new Set(viewDefinitions.filter(v=>!v.primary).map(v=>v.mobileGroup))]
- .map(group=>[labels[group],viewDefinitions.filter(v=>!v.primary&&v.mobileGroup===group).map(v=>v.id)]);
 function renderMore(){
  const box=$("morePage");box.replaceChildren();
+ const groups=[...new Set(viewDefinitions.filter(v=>!v.primary).map(v=>v.mobileGroup))]
+  .map(group=>[labels[group],viewDefinitions.filter(v=>!v.primary&&v.mobileGroup===group).map(v=>v.id)]);
  for(const [name,keys] of groups){
   const card=document.createElement("div");card.className="card";
   const h=document.createElement("h2");h.textContent=name;card.append(h);
@@ -146,8 +148,8 @@ function renderMore(){
 const bindings={
  persona:[["personaName","persona","name"],["personaInstructions","persona","instructions"]],
  provider:[["providerBaseUrl","provider","baseUrl"],["providerModel","provider","model"],
- ...["embeddings","transcription"].flatMap(k=>[[k+"Url",k,"baseUrl"],[k+"Model",k,"model"],[k+"Protocol",k,"protocol"]])],
- providersPage:[["providerFallback","provider","fallback"]],
+ ...["embeddings","transcription"].flatMap(k=>[[k+"Url",k,"baseUrl"],[k+"Model",k,"model"],[k+"Protocol",k,"protocol"]]),
+  ["providerFallback","provider","fallback"]],
  repositoriesPage:[["repositoriesMode","repositories","mode"],["repositories","repositories","names"]],
  policy:[["language","language"],["rules","rules"],["tokensPerDay","budgets","tokensPerDay"],
  ["tokensPerDayPerUser","budgets","tokensPerDayPerUser" ]]
@@ -166,7 +168,7 @@ function fillPage(){
   const value=getPath(data,path);
   $(id).value=listFields.has(id)?(value||[]).join("\n"):(value??"");
  }
- if(page==="channelsPage"){
+ if(page==="integrationsPage"){
   const box=$("channels");box.replaceChildren();
   for(const [name,settings] of Object.entries(data.channels)){
    const title=document.createElement("label"),check=document.createElement("input");
@@ -179,7 +181,7 @@ function fillPage(){
    }
   }
  }
- if(page==="providersPage")renderProfiles(data.provider.profiles);
+ if(page==="provider")renderProfiles(data.provider.profiles);
  if(page==="repositoriesPage")renderOverrides(data);
  if(page==="generalPage"){$("themeSelect").value=theme;$("locale").value=document.documentElement.lang}
 }
@@ -246,21 +248,21 @@ function capture(){
   const v=listFields.has(id)?lines(raw):numberFields.has(id)?(raw?Number(raw):undefined):(raw||undefined);
   setPath(d.value,path,v);
  }
- if(page==="providersPage"){
+ if(page==="provider"){
   d.value.provider.profiles=[...document.querySelectorAll("[data-profile-index]")].map(card=>{
    const result={};
    card.querySelectorAll("[data-profile-field]").forEach(el=>{if(el.value)result[el.dataset.profileField]=el.value});
    return result;
   });
  }
- if(page==="channelsPage"){
+ if(page==="integrationsPage"){
   document.querySelectorAll("[data-channel]").forEach(el=>d.value.channels[el.dataset.channel].enabled=el.checked);
   document.querySelectorAll("[data-channel-field]").forEach(el=>d.value.channels[el.dataset.channelField][el.dataset.key]=lines(el.value));
  }
  if(page==="repositoriesPage")d.value.repositoryOverrides=clone(overrides);
  updateBar();
 }
-$("settings").addEventListener("input",capture);
+document.addEventListener("input",capture);
 $("repositories").addEventListener("change",()=>{capture();if(page==="repositoriesPage")renderOverrides(draft("repositories").value)});
 $("settings").onsubmit=e=>e.preventDefault();
 $("save").onclick=async()=>{
@@ -328,7 +330,7 @@ async function changeLocale(locale,persist=true){
   document.querySelectorAll("[title],[placeholder],[aria-label]").forEach(el=>{
    for(const attr of ["title","placeholder","aria-label"]){const v=el.getAttribute(attr);if(replacements.has(v))el.setAttribute(attr,replacements.get(v))}
   });
-  labels=next;document.documentElement.lang=locale;$("locale").value=locale;
+  labels=next;pages=buildPages();document.documentElement.lang=locale;$("locale").value=locale;
   if(persist)try{localStorage.setItem("vectora-panel-locale",locale)}catch{}
   renderMore();filterSidebar();navigate(page);
  }catch(e){notice(e.message)}
@@ -384,22 +386,6 @@ async function loadStorage(){
  summary(box,[[labels.database,data.database],[labels.config_file,data.config],[labels.credentials_file,data.credentials]]
  .map(([name,file])=>name+""+String.fromCodePoint(183)+""+file.path+""+String.fromCodePoint(183)+""+file.bytes+" B"),"");
 }
-async function loadMemories(){
- const data=await api("/api/memories?q="+encodeURIComponent($("memorySearch").value)),box=$("memoryList");
- box.replaceChildren();if(!data.memories.length){box.textContent=labels.no_memories;return}
- for(const item of data.memories){
-  const row=document.createElement("div");row.className="memory-row settings-row";
-  const p=document.createElement("p");p.textContent=(item.channel||"")+String.fromCodePoint(183)+item.text;
-  const b=document.createElement("button");b.className="button";b.dataset.variant="destructive";b.textContent=labels.delete;b.onclick=async()=>{
-   if(confirm(labels.delete))try{await api("/api/memories",{method:"DELETE",body:JSON.stringify({session:item.session,callId:item.callId})});await loadMemories()}catch(e){notice(e.message)}
-  };row.append(p,b);box.append(row);
- }
-}
-$("memorySearch").oninput=()=>loadMemories().catch(e=>notice(e.message));
-$("clearMemories").onclick=async()=>{if(confirm(labels.clear_memories))try{
- await api("/api/memories",{method:"DELETE",body:JSON.stringify({all:true})});await loadMemories()
-}catch(e){notice(e.message)}};
-
 async function loadAccount(){
  account=await api("/api/account");
  const el=$("accountStatus");

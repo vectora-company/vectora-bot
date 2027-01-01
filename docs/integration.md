@@ -487,12 +487,14 @@ orçamento diário barra o turno antes do modelo.
 
 ## Settings em página (baseado no Vectora)
 
-O painel segue o settings do Vectora desktop adaptado de modal para página:
-Geral, Usuário, Conta Vectora, Integrações, Modelos, Provedores, Canais,
-Repositórios, Memórias, Storage e Regras e limites. Tema é só claro/escuro.
-Perfis/fallback de provider, embeddings e transcrição são editáveis no
-painel; Storage mostra banco/arquivos/schema/tabelas e Memórias lista,
-busca e apaga notas reais. O cofre de credenciais alimenta o runtime
+O painel segue o settings do Vectora desktop adaptado de modal para página,
+nas categorias do layout do Bot: Monitoramento (Visão), Preferências (Geral,
+com Armazenamento, e Persona), Integrações (canais e provedores condensados,
+com IA e Decision Models e Repositórios) e Administração (Usuários, Conta
+Vectora e Ferramentas, com regras e limites). Memória não tem seção no
+settings do Bot. Tema é só claro/escuro. Perfis/fallback de provider,
+embeddings e transcrição são editáveis em IA e Decision Models; Armazenamento
+mostra banco/arquivos/schema/tabelas dentro de Geral. O cofre de credenciais alimenta o runtime
 (canais, provider e conta) sob o ambiente explícito do operador.
 
 Lacunas registradas, sem fingir que salva: runtime local de
