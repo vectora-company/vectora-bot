@@ -38,10 +38,15 @@ AGPL-3.0-only. A origem está indicada nos arquivos. Incluem primitivas de
 settings, Button, Input, Textarea, Card e controle segmentado. Os imports
 locais foram adaptados ao painel e a navegação específica do desktop foi
 omitida. `src/vectora-render.ts` renderiza as primitivas em HTML no servidor;
-os eventos continuam no cliente do painel. `scripts/vectora-ui.css` mapeia
-os tokens semânticos e `bun run ui:build` gera o CSS distribuído em
-`assets/vectora-ui.css`. Ao atualizar as primitivas, revise o diff contra
-a revisão do Vectora e regenere o CSS.
+os eventos continuam no cliente do painel. O tema em
+`scripts/vectora-ui.css` é o arquivo `frontend/src/styles.css` do Vectora
+transplantado literalmente (paleta dark/light, `@theme inline`, base e
+scrollbar), revisão `d649fc7347a3e5a787498b6c99e05aae23627414`, com as
+adaptações indicadas no cabeçalho do arquivo; as fontes JetBrains Mono em
+`assets/` vieram de `frontend/public/fonts/` (OFL, licença junto).
+`bun run ui:build` gera o CSS distribuído em `assets/vectora-ui.css`.
+Ao atualizar as primitivas ou o tema, revise o diff contra a revisão do
+Vectora e regenere o CSS.
 
 ## Dependências de runtime
 
