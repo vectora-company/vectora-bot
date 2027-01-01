@@ -12,6 +12,7 @@ import {
 import type { FallbackCandidateSettings } from "./engine-contract.js";
 import type { HostOptions } from "./host-runtime.js";
 import { CredentialVault, vaultEnvironment } from "./integrations.js";
+import { DECISION_KEY_VARIABLE, decisionConfigFromSettings } from "./decision.js";
 
 /** Caminho padrão único da configuração versionada (serve/panel/config-check/canais). */
 export const DEFAULT_BOT_CONFIG_PATH = "./data/vectora-bot.json";
@@ -144,10 +145,14 @@ export function fallbackCandidates(
           ...(profile.baseUrl ? { base_url: profile.baseUrl } : {}),
           ...(profile.apiKey ? { api_key: profile.apiKey } : {}),
         } }
-      : { protocol: "open_ai_compatible" as const, settings: {
-          base_url: profile.baseUrl ?? "https://api.openai.com/v1",
-          ...(profile.apiKey ? { api_key: profile.apiKey } : {}),
-        } },
+      : { protocol: "open_ai_compatible" as const, settings: profile.profile && profile.apiKey
+          ? { profile: profile.profile,
+              ...(profile.baseUrl ? { base_url: profile.baseUrl } : {}),
+              api_key: profile.apiKey }
+          : { base_url: profile.baseUrl ??
+                (profile.profile === "openrouter"
+                  ? "https://openrouter.ai/api/v1" : "https://api.openai.com/v1"),
+              ...(profile.apiKey ? { api_key: profile.apiKey } : {}) } },
   }));
 }
 
@@ -198,6 +203,12 @@ export function hostOptionsFromConfig(
     ...(config.budgets.tokensPerDay ? { tokensPerDay: config.budgets.tokensPerDay } : {}),
     ...(config.budgets.tokensPerDayPerUser
       ? { tokensPerDayPerUser: config.budgets.tokensPerDayPerUser } : {}),
+    ...(config.decision.enabled ? { decision: {
+      config: decisionConfigFromSettings(config.decision,
+        env[DECISION_KEY_VARIABLE]?.trim() || undefined),
+      mode: config.decision.mode,
+      surfaces: config.decision.surfaces,
+    } } : {}),
   };
 }
 

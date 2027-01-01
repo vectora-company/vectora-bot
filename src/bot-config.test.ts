@@ -13,7 +13,7 @@ function tempPath(): string {
 describe("versioned bot configuration", () => {
   it("defaults to selected repositories and pt-BR", () => {
     const config = defaultBotConfig();
-    expect(config.version).toBe(4);
+    expect(config.version).toBe(5);
     expect(config.language).toBe("pt-BR");
     expect(resolveRepositoryConfig(config, "owner/repo").enabled).toBe(false);
   });
@@ -61,7 +61,7 @@ describe("versioned bot configuration", () => {
 
   it("migrates the unversioned legacy format and refuses future versions", () => {
     const migrated = migrateBotConfig({ language: "en", repositories: ["owner/repo"] });
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.repositories).toEqual({ mode: "selected", names: ["owner/repo"] });
     expect(() => migrateBotConfig({ version: 99 })).toThrow(/Unsupported/);
   });
@@ -81,5 +81,36 @@ describe("versioned bot configuration", () => {
     }));
     expect(loadBotConfig(path)).toEqual(saved);
     expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("config v5 (presets de provider e decision)", () => {
+  it("migra v4 ganhando presets e decision sem perder o resto", () => {
+    const migrated = migrateBotConfig({
+      version: 4, language: "en",
+      provider: { baseUrl: "https://api.example.com/v1", model: "m1", profiles: [], fallback: [] },
+    });
+    expect(migrated.version).toBe(5);
+    expect(migrated.provider.model).toBe("m1");
+    expect(migrated.provider.presets.openrouter.endpoint).toBe("https://openrouter.ai/api/v1");
+    expect(migrated.provider.presets.llamacpp.registeredModels).toEqual([]);
+    expect(migrated.decision).toMatchObject({ enabled: false, provider: "laya", mode: "shadow" });
+  });
+  it("aceita perfil openrouter, modelos registrados e superfícies de decisão", () => {
+    const config = migrateBotConfig({
+      version: 5,
+      provider: {
+        profiles: [{ name: "or", protocol: "open_ai_compatible", profile: "openrouter", model: "x/y" }],
+        fallback: ["or"],
+        presets: { openrouter: { endpoint: "https://openrouter.ai/api/v1", registeredModels: ["x/y"] } },
+      },
+      decision: { enabled: true, provider: "llama_server", endpoint: "http://127.0.0.1:18080",
+        mode: "enforced", surfaces: ["hitl", "terminal"] },
+    });
+    expect(config.provider.profiles[0]?.profile).toBe("openrouter");
+    expect(config.provider.presets.openrouter.registeredModels).toEqual(["x/y"]);
+    expect(config.provider.presets.ollama.endpoint).toBe("http://127.0.0.1:11434");
+    expect(config.decision.surfaces).toEqual(["hitl", "terminal"]);
+    expect(() => migrateBotConfig({ version: 5, decision: { surfaces: ["nope"] } })).toThrow();
   });
 });

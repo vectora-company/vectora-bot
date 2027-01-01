@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { migrateBotConfig, updateBotConfig, type BotConfig } from "./bot-config.js";
 
 export const configUnits = {
-  persona: ["persona"], models: ["provider", "embeddings", "transcription"],
+  persona: ["persona"], models: ["provider", "embeddings", "transcription", "decision"],
   channels: ["channels"], repositories: ["repositories", "repositoryOverrides"],
   policy: ["rules", "language", "budgets"], preferences: ["preferences"],
   user: ["user"], memory: ["memory"], storage: ["storage"],
